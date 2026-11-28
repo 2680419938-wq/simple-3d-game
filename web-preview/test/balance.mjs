@@ -53,10 +53,17 @@ ok('xp pickup is worth 1–3 kills and never a full level', BALANCE.pickupXp >= 
 const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 const enemySrc = readFileSync(new URL('../src/enemy.js', import.meta.url), 'utf8');
 const atkDmg = parseFloat((mainSrc.match(/const ATTACK = \{[^}]*dmg: ([\d.]+)/) || [])[1]);
-const foeDmg = parseFloat((enemySrc.match(/\bdmg: ([\d.]+),/) || [])[1]);
-const foeCd = parseFloat((enemySrc.match(/attackCD: ([\d.]+)/) || [])[1]);
+// 只取 ENEMY 基线块：TYPES 表里也有 dmg 字段（体型倍率），全文第一个 dmg 不是它
+const enemyBase = enemySrc.slice(enemySrc.indexOf('export const ENEMY'), enemySrc.indexOf('const SKIN'));
+const foeDmg = parseFloat((enemyBase.match(/\bdmg: ([\d.]+)/) || [])[1]);
+const foeCd = parseFloat((enemyBase.match(/attackCD: ([\d.]+)/) || [])[1]);
 ok('player melee damage is 20–35', atkDmg >= 20 && atkDmg <= 35, 'dmg=' + atkDmg);
 ok('zombie hit is 7–12 with 1.2–2 s cadence', foeDmg >= 7 && foeDmg <= 12 && foeCd >= 1.2 && foeCd <= 2, 'dmg=' + foeDmg + ' cd=' + foeCd);
+
+// 三种体型共用 ENEMY 基线，倍率不能让任何一种一拳打死满血玩家
+const typesSrc = enemySrc.slice(enemySrc.indexOf('export const TYPES'), enemySrc.indexOf('export const TYPE_KEYS'));
+const typeHits = [...typesSrc.matchAll(/dmg: ([\d.]+), radius: ([\d.]+)/g)].map((m) => foeDmg * parseFloat(m[1]));
+ok('every body type hits for 5–18', typeHits.length === 3 && typeHits.every((d) => d >= 5 && d <= 18), 'hits=' + typeHits.map((d) => d.toFixed(1)).join('/'));
 
 // 存活时间：三只僵尸贴脸时玩家能站住 3 秒以上（不然没法施法）
 const dps3 = 3 * foeDmg / foeCd;

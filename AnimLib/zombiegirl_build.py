@@ -1,15 +1,20 @@
-# Zombiegirl(W Kurniawan, With Skin) → 网页用 GLB：
-#   1) 贴图去重、降到 1K   2) 丢掉自带动作
-#   3) 把自家 5 条 Mixamo 动作（37 骨，同 mixamorig: 命名）作为 NLA 轨挂到女僵尸骨架上一起烘
-# 这样坐标/骨骼轴向的换算全在 Blender 里完成，网页端 GLTFLoader 直接得到可用 clip
+# 任意 Mixamo「With Skin」角色 → 网页用敌人 GLB（默认导出女僵尸 walker）：
+#   1) 贴图去重、降到 1K   2) 丢掉角色自带动作
+#   3) 把 public/models/zombie 里那 5 条 Mixamo 动作（同 mixamorig: 命名）作为 NLA 轨挂到角色骨架上一起烘
+# 这样坐标/骨骼轴向的换算全在 Blender 里完成，网页端 GLTFLoader 直接得到可用 clip。
+# 源 FBX 不入库，用法：
+#   blender -b --python AnimLib/zombiegirl_build.py -- "D:\某个\角色.fbx" --out ...\enemy\runner.glb
 import bpy, os, sys
 
-# 源文件不入库（Mixamo 下载的 15.9 MB With Skin FBX）。默认用本机路径，也可以显式给：
-#   blender -b --python AnimLib/zombiegirl_build.py -- "D:\某个\角色.fbx"
-SRC = next((a for a in sys.argv if a.lower().endswith('.fbx')), r'D:\浏览器·\Zombiegirl W Kurniawan.fbx')
+# 源文件不入库（Mixamo 下载的 With Skin FBX）。默认用本机路径，也可以显式给。
+_ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
+def opt(flag, default):
+    return _ARGS[_ARGS.index(flag) + 1] if flag in _ARGS else default
+
+SRC = next((a for a in _ARGS if a.lower().endswith('.fbx')), r'D:\浏览器·\Zombiegirl W Kurniawan.fbx')
 CLIPS = r'D:\ai\建模\web-preview\public\models\zombie'
-OUT = r'D:\ai\建模\web-preview\public\models\zombie\zombiegirl.glb'
-MAXTEX = 1024
+OUT = opt('--out', r'D:\ai\建模\web-preview\public\models\enemy\walker.glb')
+MAXTEX = int(opt('--tex', 1024))
 NAMES = ['idle', 'walk', 'run', 'attack', 'death']
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

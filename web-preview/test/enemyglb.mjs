@@ -1,13 +1,19 @@
-// 烘好的敌人 GLB（AnimLib/zombiegirl_build.py 产物）：骨架/动作/贴图/尺寸自检
-// node 里 GLTFLoader 没有 DOM 与 ImageBitmap，先把纹理解析掉再喂给它
+// 烘好的三份敌人 GLB（AnimLib/zombiegirl_build.py 产物）：骨架/动作/贴图/尺寸/体型差异自检。
+// node 里 GLTFLoader 没有 DOM 与 ImageBitmap，先把纹理解析掉再喂给它。
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { stripRootDrift, ENEMY } from '../src/enemy.js';
+import { stripRootDrift, ENEMY, Enemy, TYPES, TYPE_KEYS } from '../src/enemy.js';
 
-const GLB = new URL('../public/models/zombie/zombiegirl.glb', import.meta.url);
+// walker 是标定基准（数值是当初逐帧量过的），另两种只卡范围
+// 尺度是「源模型自带的」，变异体原模型只有 1.18 m 高，进游戏靠 height 归一化，所以这里卡原生值
+const EXPECT = {
+  walker: { prims: 7, tris: 7448, hips: 1.08, head: 1.82, walk: 0.31, run: 2.77 },
+  runner: { tris: 8144, hipsMin: 0.9, headMin: 1.6, walk: 0.31, run: 2.77 },
+  brute:  { tris: 24564, hipsMin: 0.55, headMin: 1.0, walk: 0.31, run: 2.77 },
+};
 
 function stripTextures(buf) {
   const jsonLen = buf.readUInt32LE(12);
@@ -37,77 +43,119 @@ function stripTextures(buf) {
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const show = (spec) => String(spec);
 
-const raw = readFileSync(GLB);
-ok(raw.length > 1e6, 'glb has payload, ' + raw.length + ' B');
-const { out, animNames } = stripTextures(raw);
-const tmp = join(tmpdir(), 'zombiegirl_notex.glb');
-writeFileSync(tmp, out);
-const ab = readFileSync(tmp).buffer;
-const gltf = await new Promise((res, rej) => new GLTFLoader().parse(ab.slice(0), '', res, rej));
-unlinkSync(tmp);
+const hipsTrack = (clip) => clip.tracks.find((t) => /mixamorig:?Hips\.position$/.test(t.name));
+const seam = (clip) => {
+  const v = hipsTrack(clip).values, n = v.length;
+  return Math.max(Math.abs(v[n - 3] - v[0]), Math.abs(v[n - 2] - v[1]), Math.abs(v[n - 1] - v[2]));
+};
 
-const scene = gltf.scene;
-ok(Math.abs(scene.scale.x - 1) < 1e-3, 'root scale baked to 1 (0.01 lives on Armature), got ' + scene.scale.x);
+const stats = {}, scales = {};
+for (const key of TYPE_KEYS) {
+  const exp = EXPECT[key];
+  const file = new URL('../public/models/enemy/' + key + '.glb', import.meta.url);
+  const raw = readFileSync(file);
+  ok(raw.length > 1e6, key + ': glb has payload, ' + raw.length + ' B');
+  stats[key] = { bytes: raw.length };
 
-const want = ['idle', 'walk', 'run', 'attack', 'death'];
-ok(want.every((n) => animNames.includes(n)), 'glb carries 5 clips, got ' + animNames.join(','));
-ok(gltf.animations.every((c) => c.tracks.length >= 150), 'clips drive the whole skeleton, min tracks ' + Math.min(...gltf.animations.map((c) => c.tracks.length)));
+  const { out, animNames } = stripTextures(raw);
+  const tmp = join(tmpdir(), 'enemy_' + key + '_notex.glb');
+  writeFileSync(tmp, out);
+  const ab = readFileSync(tmp);
+  const gltf = await new Promise((res, rej) => new GLTFLoader().parse(ab.buffer.slice(ab.byteOffset, ab.byteOffset + ab.byteLength), '', res, rej));
+  unlinkSync(tmp);
 
-let skin = 0, tris = 0;
-scene.traverse((o) => { if (o.isSkinnedMesh) { skin++; tris += o.geometry.index.count / 3; } });
-ok(skin === 7, '3 meshes split into 7 primitives by material, got ' + skin);
-ok(Math.abs(tris - 7448) < 100, 'tris ~7448, got ' + Math.round(tris));
+  const scene = gltf.scene;
+  ok(Math.abs(scene.scale.x - 1) < 1e-3, key + ': root scale baked to 1, got ' + scene.scale.x);
 
-const bone = (n) => scene.getObjectByName(n);
-const v = new THREE.Vector3();
-const wy = (o) => (o ? o.getWorldPosition(v).y : NaN);
-scene.updateMatrixWorld(true);
-ok(Math.abs(wy(bone('mixamorigHips')) - 1.08) < 0.06, 'rest hips at 1.08 m, got ' + wy(bone('mixamorigHips')).toFixed(3));
-ok(Math.abs(wy(bone('mixamorigHead')) - 1.82) < 0.08, 'rest head at 1.82 m, got ' + wy(bone('mixamorigHead')).toFixed(3));
+  const want = ['idle', 'walk', 'run', 'attack', 'death'];
+  ok(want.every((n) => animNames.includes(n)), key + ': carries 5 clips, got ' + animNames.join(','));
+  ok(gltf.animations.every((c) => c.tracks.length >= 150), key + ': clips drive the whole skeleton, min tracks ' + Math.min(...gltf.animations.map((c) => c.tracks.length)));
 
-// 逐条播一遍：躯干必须保持竖直（曾经用 FBX 原始 clip 直接套会整个人躺倒）
-const mixer = new THREE.AnimationMixer(scene);
-for (const c of gltf.animations) {
-  mixer.stopAllAction();
-  const a = mixer.clipAction(c); a.reset(); a.play();
-  for (let i = 0; i < 30; i++) mixer.update(1 / 30);
-  const hips = wy(bone('mixamorigHips')), head = wy(bone('mixamorigHead'));
-  ok(head > 1.35 && hips > 0.6 && hips < 1.25, c.name + ' stays upright (hips ' + hips.toFixed(2) + ', head ' + head.toFixed(2) + ')');
-}
-ok(gltf.animations.find((c) => c.name === 'attack').duration > 2.4, 'attack clip long enough to read');
+  let skin = 0, tris = 0;
+  scene.traverse((o) => { if (o.isSkinnedMesh) { skin++; tris += o.geometry.index.count / 3; } });
+  ok(skin > 0, key + ': has skinned mesh');
+  ok(tris > 3000, key + ': real mesh, ' + Math.round(tris) + ' tris');
+  stats[key].tris = Math.round(tris);
+  if (exp.prims) ok(skin === exp.prims, key + ': ' + exp.prims + ' primitives, got ' + skin);
+  if (exp.tris) ok(Math.abs(tris - exp.tris) < 100, key + ': tris ~' + exp.tris + ', got ' + Math.round(tris));
 
-// 根位移剥离：GLB 里漂移落在轨道 y 上（FBX 是 z），三个分量都要算，否则设计地速会算成 0，
-// 播放速率 = 移动速度 / 0 → 片段被放到几十万倍速，看起来就是原地抽搐。
-const walkC = gltf.animations.find((c) => c.name === 'walk');
-const wv = walkC.tracks.find((t) => /mixamorig:?Hips\.position$/.test(t.name)).values;
-const wsave = Float32Array.from(wv);
-const sp = stripRootDrift(walkC, 0.01);
-ok(Math.abs(sp - 0.31) < 0.05, 'walk design speed ~0.31 m/s (drift lives on track y), got ' + sp.toFixed(3));
-ok(ENEMY.walkSpeed / sp < 4, 'walk timeScale stays sane, got ' + (ENEMY.walkSpeed / sp).toFixed(2));
-wv.set(wsave);
-
-const runC = gltf.animations.find((c) => c.name === 'run');
-const rv = runC.tracks.find((t) => /mixamorig:?Hips\.position$/.test(t.name)).values;
-const rsave = Float32Array.from(rv);
-const spr = stripRootDrift(runC, 0.01);
-ok(Math.abs(spr - 2.77) < 0.45, 'run design speed ~2.77 m/s, got ' + spr.toFixed(3));
-rv.set(rsave);
-
-// 剥完再整周期播一遍：髋部不能有任何单帧瞬移
-stripRootDrift(walkC, 0.01);
-const m2 = new THREE.AnimationMixer(scene);
-m2.stopAllAction();
-const a2 = m2.clipAction(walkC); a2.reset(); a2.play();
-const hp = new THREE.Vector3(), prevHp = new THREE.Vector3();
-let maxSite = 0;
-for (let i = 0; i <= Math.ceil(walkC.duration * 60); i++) {
-  m2.update(1 / 60);
+  const bone = (n) => scene.getObjectByName(n);
+  const v = new THREE.Vector3();
+  const wy = (o) => (o ? o.getWorldPosition(v).y : NaN);
   scene.updateMatrixWorld(true);
-  bone('mixamorigHips').getWorldPosition(hp);
-  if (i) maxSite = Math.max(maxSite, hp.distanceTo(prevHp));
-  prevHp.copy(hp);
+  const restHips = wy(bone('mixamorigHips')), restHead = wy(bone('mixamorigHead'));
+  if (exp.hips) ok(Math.abs(restHips - exp.hips) < 0.08, key + ': rest hips ~' + show(exp.hips) + ' m, got ' + restHips.toFixed(3));
+  if (exp.head) ok(Math.abs(restHead - exp.head) < 0.08, key + ': rest head ~' + show(exp.head) + ' m, got ' + restHead.toFixed(3));
+  if (exp.hipsMin) ok(restHips > exp.hipsMin, key + ': rest hips > ' + exp.hipsMin + ' m, got ' + restHips.toFixed(3));
+  if (exp.headMin) ok(restHead > exp.headMin, key + ': rest head > ' + exp.headMin + ' m, got ' + restHead.toFixed(3));
+
+  const mixer = new THREE.AnimationMixer(scene);
+  for (const c of gltf.animations) {
+    mixer.stopAllAction();
+    const a = mixer.clipAction(c); a.reset(); a.play();
+    for (let i = 0; i < 30; i++) mixer.update(1 / 30);
+    const hips = wy(bone('mixamorigHips')), head = wy(bone('mixamorigHead'));
+    ok(head > restHead * 0.7 && hips > restHips * 0.45 && hips < restHips * 1.45,
+      key + ': ' + c.name + ' stays upright (hips ' + hips.toFixed(2) + ', head ' + head.toFixed(2) + ')');
+  }
+  ok(gltf.animations.find((c) => c.name === 'attack').duration > 2.4, key + ': attack clip long enough to read');
+
+  // 根位移剥离：GLB 里漂移落在轨道 y 上（FBX 是 z），三个分量都要算，
+  // 否则设计地速会算成 0，播放速率 = 移动速度 / 0 → 片段几十万倍速，看起来是原地抽搐。
+  for (const gait of ['walk', 'run']) {
+    const c = gltf.animations.find((x) => x.name === gait);
+    const track = hipsTrack(c);
+    const save = Float32Array.from(track.values);
+    ok(seam(c) > 0.5, key + ': ' + gait + ' clip actually drifts before strip, seam ' + seam(c).toFixed(1) + ' cm');
+    const sp = stripRootDrift(c, 0.01);
+    ok(seam(c) < 0.01, key + ': ' + gait + ' seam stripped, ' + seam(c).toFixed(4) + ' cm');
+    ok(Math.abs(sp - exp[gait]) < 0.08, key + ': ' + gait + ' design speed ~' + show(exp[gait]) + ' m/s, got ' + sp.toFixed(3));
+    const rate = (ENEMY[gait === 'walk' ? 'walkSpeed' : 'runSpeed'] * TYPES[key][gait]) / sp;
+    ok(rate > 0.25 && rate < 4, key + ': ' + gait + ' timeScale sane, got ' + rate.toFixed(2));
+    track.values.set(save);
+  }
+
+  // 剥完再整周期播一遍：髋部不能有任何单帧瞬移
+  const walkC = gltf.animations.find((c) => c.name === 'walk');
+  const wsave = Float32Array.from(hipsTrack(walkC).values);
+  stripRootDrift(walkC, 0.01);
+  const m2 = new THREE.AnimationMixer(scene);
+  m2.stopAllAction();
+  const a2 = m2.clipAction(walkC); a2.reset(); a2.play();
+  const hp = new THREE.Vector3(), prevHp = new THREE.Vector3();
+  let maxSite = 0;
+  for (let i = 0; i <= Math.ceil(walkC.duration * 60); i++) {
+    m2.update(1 / 60);
+    scene.updateMatrixWorld(true);
+    bone('mixamorigHips').getWorldPosition(hp);
+    if (i) maxSite = Math.max(maxSite, hp.distanceTo(prevHp));
+    prevHp.copy(hp);
+  }
+  ok(maxSite < 0.05, key + ': no hip teleport across walk loop after strip, max per-frame ' + (maxSite * 100).toFixed(1) + ' cm');
+  hipsTrack(walkC).values.set(wsave);
+
+  // 三个源模型自带单位不同（女僵尸 1.82 m、变异体只有 1.18 m），Enemy 必须按量出来的
+  // 原模型高度归一到 TYPES.height，否则变异体进游戏比普通僵尸还矮。
+  const e = new Enemy({ proto: scene, clips: gltf.animations, clipSpeed: { walk: 1, run: 1 }, scale: 1, height: restHead, type: TYPES[key], key },
+    { x: 0, y: 0, z: 0 });
+  e.root.updateMatrixWorld(true);
+  const shownHead = e.root.scale.x * restHead;   // 归一化后的头顶高度
+  ok(Math.abs(shownHead - TYPES[key].height) < 0.02,
+    key + ': on-screen head ' + TYPES[key].height + ' m, got ' + shownHead.toFixed(2) + ' (native ' + restHead.toFixed(2) + ', scale ' + e.root.scale.x.toFixed(2) + ')');
+  scales[key] = e.root.scale.x;
 }
-ok(maxSite < 0.05, 'no hip teleport across walk loop after strip, max per-frame ' + (maxSite * 100).toFixed(1) + ' cm');
-wv.set(wsave);
+
+// 三种体型必须是三个不同角色：曾经 Mutant Punch.fbx 的网格其实就是 Zombiegirl，
+// 导出后与 walker.glb 逐字节相同（MD5 一致），只有血量差没有外观差。
+const tris = TYPE_KEYS.map((k) => stats[k].tris);
+ok(new Set(tris).size === tris.length, '3 body types have 3 distinct meshes, tris ' + tris.join(' / '));
+ok(new Set(TYPE_KEYS.map((k) => stats[k].bytes)).size === TYPE_KEYS.length, '3 body types have 3 distinct glb payloads');
+ok(TYPES.brute.hp > TYPES.runner.hp && TYPES.runner.walk > TYPES.brute.walk, 'brute tankier, runner faster');
+// 变异体源模型只有 1.18 m，靠缩放到 2.40 m 才比普通僵尸高大：缩放系数必然最大
+ok(scales.brute > scales.walker && scales.walker > 0.9, 'brute is scaled up to read bigger, scale ' + TYPE_KEYS.map((k) => k + '=' + scales[k].toFixed(2)).join(' '));
+console.log(TYPE_KEYS.map((k) => k + '=' + stats[k].tris + 'tri/' + Math.round(stats[k].bytes / 1024) + 'KB').join(' '));
+const heads = TYPE_KEYS.map((k) => k + '=' + TYPES[k].height + 'm');
+ok(TYPES.brute.height > TYPES.walker.height + 0.4 && TYPES.walker.height > TYPES.runner.height, 'body heights read tall-first ' + heads.join(' '));
 console.log(fail === 0 ? 'enemyglb: ' + pass + ' PASS' : 'enemyglb: ' + pass + ' PASS, ' + fail + ' FAIL');

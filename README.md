@@ -169,13 +169,29 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 ### 战斗
 
-僵尸动作来自 Mixamo「Scary Zombie Pack」（见上面素材验收），挑 5 条转存到 `web-preview/public/models/zombie/`：`idle / walk / run / attack / death`（FBX，共 1.49 MB）。敌人网格是另一份 Mixamo **With Skin** 下载的 `Zombiegirl W Kurniawan.fbx`（7700 版、63 骨——比动作多 36 根指骨、4 张 2048² 贴图已内嵌、Armature scale 0.01、整体高 2.038 m）。
+僵尸动作来自 Mixamo「Scary Zombie Pack」（见上面素材验收），挑 5 条转存到 `web-preview/public/models/zombie/`：`idle / walk / run / attack / death`（FBX，共 1.49 MB，现在只在 GLB 加载失败时作为兜底路径）。
 
-- **烘焙成 GLB**：`blender -b --python AnimLib/zombiegirl_build.py` → `web-preview/public/models/zombie/zombiegirl.glb`（4.46 MB）。脚本做四件事：贴图按 filepath 去重、降到 1K；断开 Principled 的 Specular 输入（省掉 `KHR_materials_specular` 那张 1.3 MB 的贴图）；删掉模型自带的动作；把 5 条僵尸动作当作 **NLA 轨**挂到女僵尸骨架上一起导出，于是 GLB 里直接带 5 条 glTF animation（每条 189 通道 = 63 骨 × 3）。
+**三种敌人**：外观、身高、血量、速度、伤害、碰撞半径各不相同，同一波里混着出（同框证据 `_shots/skills/CMP_types.png`）：
+
+| 体型 | 源模型（Mixamo With Skin） | GLB | 原模型高 | 游戏内高 | 血量 | 移动 | 伤害 | 半径 | 权重 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 僵尸 walker | `Zombiegirl W Kurniawan.fbx`（7448 tri） | `enemy/walker.glb` 4.46 MB | 1.82 m | 1.82 m | ×1.00 | ×1.00 | ×1.00 | 1.0 | 1.00 |
+| 疾行者 runner | `Yaku J Ignite.fbx`（8144 tri） | `enemy/runner.glb` 4.53 MB | 1.72 m | 1.72 m | ×0.72 | ×1.35（走=跑） | ×0.80 | 0.9 | 0.85 |
+| 变异体 brute | demo 的 `Mutant Walking.fbx`（24564 tri） | `enemy/brute.glb` 4.53 MB | **1.18 m** | 2.40 m | ×2.30 | ×0.78 / ×0.82 | ×1.70 | 1.2 | 0.45（第 2 波起） |
+
+- 旧的 `public/models/zombie/zombiegirl.glb`（4.46 MB）已删除，同一份网格现在叫 `public/models/enemy/walker.glb`，三种体型统一放在 `enemy/` 目录。
+- **一条命令烘一个**（`AnimLib/zombiegirl_build.py` 已改成通用脚本）：
+  ```bash
+  blender -b --python AnimLib/zombiegirl_build.py -- 'AnimSource/enemy/Yaku J Ignite.fbx' --out public/models/enemy/runner.glb
+  ```
+  脚本做四件事：贴图按 filepath 去重、降到 1K；断开 Principled 的 Specular 输入（省掉 `KHR_materials_specular` 那张 1.3 MB 的贴图）；删掉模型自带的动作；把 5 条僵尸动作当作 **NLA 轨**挂到角色骨架上一起导出，于是 GLB 里直接带 5 条 glTF animation（每条 189 通道 = 63 骨 × 3，烘焙报告 `missingBones 0`）。
+- **三个源模型的单位不一样**：变异体原模型只有 1.18 m 高（在 demo 里就是个中等身材），所以 `TYPES[key].height` 存的是**目标身高**，加载时量出头顶世界高度再 `scale = height / 量出来的高度`。不归一的话，变异体进游戏会比普通僵尸还矮。
+- **踩过的坑：`D:\浏览器·\Mutant Punch.fbx` 当不了第三个角色**——它的网格就是 Zombiegirl 本身（节点名 `ZombieGirl_Body`、7448 tri），烘出来与 walker.glb **逐字节相同**（MD5 都是 `4200F308…`），只有血量差没有外观差。换用 demo 里的 `Mutant Walking.fbx` 才是真变异体；`test/enemyglb.mjs` 现在有一条「三份 GLB 必须三个不同网格」的回归盯着这件事。
 - **为什么非要在 Blender 里烘**：three 直接读那份 FBX 得到的骨架，和 Blender 转出来的 GLB 骨架，**每根骨的局部坐标系不一样**（FBX 里 hips 的局部平移是 `(0, 92.5, 0)` 那套轴；转成 GLB 后是 `(0, -0.29, -107.59)`，因为 0.01 缩放和 -90° X 旋转落在 Armature 节点上）。把 FBX 里的 clip 直接套到 GLB 骨架上实测：髋部掉到 0.00、头到 -0.25 —— 整个人躺在地上。所以动作必须与骨架在同一个坐标系里生成，不能跨管线拼。
-- **运行期加载**：`loadEnemyAssets()` 先读 GLB（`assets.scale = 1`，0.01 已经烘在 Armature 节点上）；读失败则退回旧路——无蒙皮 FBX 骨架 + `buildPuppet()` 用贴在骨段上的盒子拼的占位体格（`assets.scale = 0.01`）。指骨没有动作轨道，会保持绑定姿势。
+- **运行期加载**：`loadEnemyVariants()` 并行读三份 GLB（`assets.scale = 1`，0.01 已经烘在 Armature 节点上），任一失败则整体退回旧路——无蒙皮 FBX 骨架 + `buildPuppet()` 用贴在骨段上的盒子拼的占位体格（`assets.scale = 0.01`）。指骨没有动作轨道，会保持绑定姿势。
 - **为什么能直接用**：`three/addons/loaders/FBXLoader.js` 能读这些 FBX（37 根 `mixamorig` 骨，`obj.animations` 里就是动作），所以不需要 Blender 转 GLB。注意骨架单位是**厘米**（髋高 92.555），实例要整体 ×0.01；模型自身朝 +Z（左脚步在 +X 侧）。
-- **数值**（`enemy.js` 的 `ENEMY`）：30 HP、走 1.25 m/s、跑 3.0 m/s、视野 15 m、攻击距离 1.9 m、12 伤、攻击冷却 1.6 s、死亡 2.6 s 后隐藏。僵尸攻击片段 2.62 s 太长，用 2× 速播到 1.31 s。
+- **数值**（`enemy.js` 的 `ENEMY` 基线 × `TYPES` 倍率）：血量由 `BALANCE.hpBase = 44` 起每波 ×1.13，再乘体型血量倍率；走 0.90 m/s、跑 3.0 m/s、视野 15 m、攻击距离 1.9 m（也乘体型半径）、9 伤、攻击冷却 1.5 s、死亡 2.6 s 后隐藏。僵尸攻击片段 2.62 s 太长，用 2× 速播到 1.31 s。伤害/半径/速度全部走每只的 `e.stats`，玩家挥击判定与僵尸咬人也读它，所以打变异体要更靠前一点（半径 1.2 → 1.9+0.54 m）。
+- **调试参数**：`?etype=brute` 强制整波同体型；`?etyset=walker,runner,brute` 按顺序指定这一波每只的体型（同框截图用）；`?foe=x,z;x,z` 一次摆多只；`?who=1` 在 HUD 打印 `P=<主角模型>` 与每只的 `<key>@x,z sx<屏幕横坐标%>`。
 - **玩家攻击**：`J` 键。动作是 Mixamo「Mutant Punch」重定向到异形 CC 骨架上的一段真片段（源片 34 帧 @30 fps = 1.13 s，导出后取第 3–19 帧 = 0.67 s，播放 1.10 倍速 → 0.61 s），不再是「只有弧光的前冲」：
   ```bash
   blender -b --python AnimLib/alien_clip_add.py -- --fbx 'AnimSource/mutant_punch/Mutant Punch.fbx' \

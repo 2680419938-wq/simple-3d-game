@@ -11,7 +11,7 @@ import { createSkills } from './skills.js';
 import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
-import { loadEnemyAssets, Enemy, ENEMY } from './enemy.js';
+import { loadEnemyVariants, Enemy, ENEMY, TYPES, TYPE_KEYS } from './enemy.js';
 
 const ATMO_SCALE = 0.25;   // 线性空间加色约比 sRGB 亮 4 倍，0.25 与原观感对齐
 
@@ -357,9 +357,10 @@ let ATK_TOTAL = ATTACK.startup + ATTACK.active + ATTACK.recovery;
 const HURT_RATE = 1.9;
 let HURT_TOTAL = 0.53;
 const SPAWNS = [[4.4, 3.2], [-4.6, 2.8], [1.2, -5.4], [-3.4, -4.8], [5.8, -1.2], [-6.2, -0.6]];
-if (params.has('foe')) SPAWNS[0] = params.get('foe').split(',').map(Number);   // ?foe=x,z 截图摆位
+// ?foe=x,z 截图摆位，多只写 ?foe=x,z;x,z;x,z（依次覆盖前几个刷怪点）
+if (params.has('foe')) params.get('foe').split(';').forEach((s, i) => { const p = s.split(',').map(Number); if (p.length === 2 && !p.some(Number.isNaN)) SPAWNS[i % SPAWNS.length] = p; });
 const enemies = [];
-let enemyAssets = null, wave = 0, waveT = 0;
+let enemyVariants = null, wave = 0, waveT = 0;
 let hp = 100, hpMax = 100, hurtT = 0, downT = 0, hurtAnimT = 0;
 let atkT = 0, atkHit = false, atkCD = 0, atkTotal = 0;   // atkTotal = 本次挥击总时长（有片段用片段长，?noatk 用旧版 0.44 s）
 
@@ -467,7 +468,7 @@ if (params.has('cards')) {               // ?cards=2 直接摆一张选卡界面
 const skills = createSkills({
   scene, camera,
   getEnemies: () => enemies,
-  radiusOf: ENEMY.radius,
+  radiusOf: (e) => e?.stats?.radius ?? ENEMY.radius,   // 三种体型碰撞半径不同
   onHit: (e, killed, element) => {
     const sp = spatial(e.root.position.x, e.root.position.z);
     vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.55);
@@ -539,21 +540,36 @@ function castSlot(i, force = false) {
   return castSkill(el, force);
 }
 
+/** 按权重挑体型：变异体从第 2 波才出现（第 1 波全用来教玩家挥爪）；?etype=brute 强制整波同体型（截图用）。 */
+function pickType() {
+  const forced = params.get('etype');
+  if (forced && TYPE_KEYS.includes(forced)) return forced;
+  const pool = TYPE_KEYS.filter((k) => k !== 'brute' || wave >= 2);
+  const total = pool.reduce((s, k) => s + TYPES[k].weight, 0);
+  let r = Math.random() * total;
+  for (const k of pool) { r -= TYPES[k].weight; if (r <= 0) return k; }
+  return pool[0];
+}
+
 function spawnWave() {
-  if (!enemyAssets) return;
+  if (!enemyVariants) return;
   const n = params.has('foes') ? parseInt(params.get('foes'), 10) : Math.min(2 + wave, 8);   // ?foes=1 截图只摆一只
   const hpWave = BALANCE.hpBase * Math.pow(BALANCE.hpGrowth, wave - 1);   // 第 1 波 44，每波 ×1.13
+  // ?etyset=walker,runner,brute 按顺序指定这一波每只的体型（截图比身高用）
+  const set = (params.get('etyset') || '').split(',').filter((k) => TYPE_KEYS.includes(k));
   for (let i = 0; i < n; i++) {
     const [sx, sz] = SPAWNS[(wave * 2 + i) % SPAWNS.length];
-    const e = new Enemy(enemyAssets, { x: sx, y: world.groundAt(sx, sz, 3), z: sz, hp: hpWave });
+    const key = set.length ? set[i % set.length] : pickType();
+    const t = TYPES[key];
+    const e = new Enemy(enemyVariants[key], { x: sx, y: world.groundAt(sx, sz, 3), z: sz, hp: hpWave * t.hp });
     scene.add(e.root);
     enemies.push(e);
   }
   wave++;
 }
 
-loadEnemyAssets()
-  .then((a) => { enemyAssets = a; spawnWave(); })
+loadEnemyVariants()
+  .then((a) => { enemyVariants = a; spawnWave(); })
   .catch((e) => { console.error('enemy load failed', e); dbg('enemy ERR ' + (e && e.message)); });
 
 function startAttack() {
@@ -589,7 +605,7 @@ function attackHit() {
     const dx = e.root.position.x - model.position.x;
     const dz = e.root.position.z - model.position.z;
     const d = Math.hypot(dx, dz);
-    if (d > ATTACK.reach + ENEMY.radius) continue;
+    if (d > ATTACK.reach + (e.stats?.radius ?? ENEMY.radius)) continue;
     if ((dx * fx + dz * fz) / (d || 1) < ATTACK.dot) continue;   // 只打正面 ±70°
     const killed = e.hurt(ATTACK.dmg, { x: fx, z: fz });
     hits++;
@@ -844,7 +860,7 @@ function update(dt) {
       if (lungeOk) {
         for (const e of enemies) {
           if (!e.alive) continue;
-          if (Math.hypot(e.root.position.x - model.position.x, e.root.position.z - model.position.z) < ENEMY.radius + PLAYER_R + 0.05) { lungeOk = false; break; }
+          if (Math.hypot(e.root.position.x - model.position.x, e.root.position.z - model.position.z) < (e.stats?.radius ?? ENEMY.radius) + PLAYER_R + 0.05) { lungeOk = false; break; }
         }
       }
       if (lungeOk) {
@@ -867,7 +883,7 @@ function update(dt) {
           audio.play('growl', spatial(e.root.position.x, e.root.position.z));
           const dx = model.position.x - e.root.position.x;
           const dz = model.position.z - e.root.position.z;
-          if (Math.hypot(dx, dz) <= ENEMY.reach + 0.35) hurtPlayer(ENEMY.dmg);
+          if (Math.hypot(dx, dz) <= (e.stats?.reach ?? ENEMY.reach) + 0.35) hurtPlayer(e.stats?.dmg ?? ENEMY.dmg);
         }
       }
       if (enemies.every((e) => !e.alive)) {
@@ -1002,6 +1018,10 @@ function update(dt) {
       ((params.has('atk') || params.has('skill')) ? ` · 僵尸 ${enemies.filter((e) => e.alive).length} 活` : '') +
     (aimW > 0.15 ? ' · 锁定' : '') +
     (audio.muted ? ' · 静音(M)' : '') +
+    (params.has('who') ? ' · P=' + glbUrl.split('/').pop() + ' · ' + enemies.map((e) => {
+      const p = e.root.position.clone().setY(e.root.position.y + 1).project(camera);
+      return e.key + '@' + e.root.position.x.toFixed(1) + ',' + e.root.position.z.toFixed(1) + ' sx' + ((p.x * 0.5 + 0.5) * 100).toFixed(0);
+    }).join(' ') : '') +
       ` · ${skillHud()}`;
   }
 }

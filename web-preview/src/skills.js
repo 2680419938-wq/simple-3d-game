@@ -99,13 +99,18 @@ class Combat {
     }
   }
 
+  /** 每只敌人的碰撞半径：radiusOf 可以是个数，也可以是 (enemy) => 半径（三种体型各不相同）。 */
+  _bodyOf(e) {
+    const r = this.radiusOf;
+    return typeof r === 'function' ? r(e) : r;
+  }
+
   _sphere(center, radius) {
     const out = [];
-    const r = radius + this.radiusOf;
     for (const e of this.getEnemies()) {
       if (!e.alive) continue;
       const p = e.root.position;
-      if (Math.hypot(p.x - center.x, p.z - center.z) <= r) out.push(e);
+      if (Math.hypot(p.x - center.x, p.z - center.z) <= radius + this._bodyOf(e)) out.push(e);
     }
     return out;
   }
@@ -120,7 +125,7 @@ class Combat {
       let t = ((p.x - a.x) * abx + (p.z - a.z) * abz) / len2;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const cx = a.x + abx * t, cz = a.z + abz * t;
-      if (Math.hypot(p.x - cx, p.z - cz) <= r0 + (r1 - r0) * t + this.radiusOf) out.push(e);
+      if (Math.hypot(p.x - cx, p.z - cz) <= r0 + (r1 - r0) * t + this._bodyOf(e)) out.push(e);
     }
     return out;
   }

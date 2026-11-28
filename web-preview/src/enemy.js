@@ -1,4 +1,4 @@
-// 敌人：Zombiegirl 蒙皮网格（AnimLib/zombiegirl_build.py 烘的 GLB）＋ 5 条 Mixamo 僵尸动作。
+// 敌人：三种蒙皮网格（AnimLib/zombiegirl_build.py 烘的 GLB）＋ 同一套 5 条 Mixamo 僵尸动作。
 // 烘的时候就按 24 fps 把动作烤进了同一套 mixamorig 骨架上，网页端不需要任何重定向。
 // GLB 加载失败则退回旧路：没有蒙皮的 FBX 骨架 + 挂在骨骼上的基本体占位体格。
 import * as THREE from 'three';
@@ -36,7 +36,19 @@ export function stripRootDrift(clip, unit) {
   // 三个分量都要算：FBX 里漂移落在轨道 z 上，烘进 GLB 后髋骨朝向让同一段位移落在轨道 y 上
   return (Math.hypot(dx, dy, dz) * unit) / clip.duration;
 }
-const GLB = '/models/zombie/zombiegirl.glb';
+/**
+ * 敌人体型：三个模型各自一份 GLB，动作完全共用（同为 mixamorig 骨架，烘的时候就绑好了）。
+ * 数值是乘在下面 ENEMY 基线上的倍率——改体型差异只动这张表。
+ * height 是目标身高（米）：三个源模型自带的单位不一样（女僵尸 1.82 m、变异体原模型只有
+ * 1.18 m），所以按「量出来的头顶高度 → 缩放到 height」归一，而不是给一个手调的缩放数。
+ * weight 是刷怪权重（brute 从第 2 波才开始出现）。
+ */
+export const TYPES = {
+  walker: { name: '僵尸',   glb: '/models/enemy/walker.glb', height: 1.82, hp: 1.00, walk: 1.00, run: 1.00, dmg: 1.00, radius: 1.00, weight: 1.00 },
+  runner: { name: '疾行者', glb: '/models/enemy/runner.glb', height: 1.72, hp: 0.72, walk: 1.35, run: 1.35, dmg: 0.80, radius: 0.90, weight: 0.85 },
+  brute:  { name: '变异体', glb: '/models/enemy/brute.glb',  height: 2.40, hp: 2.30, walk: 0.78, run: 0.82, dmg: 1.70, radius: 1.20, weight: 0.45 },
+};
+export const TYPE_KEYS = Object.keys(TYPES);
 
 export const ENEMY = {
   hp: 30,
@@ -158,23 +170,36 @@ function clipOf(obj, name) {
 }
 
 // 烘好的 GLB：{ proto: 蒙皮网格根节点, clips: {idle,walk,run,attack,death}, scale: 1 }
-async function loadGlb() {
-  const gltf = await new Promise((res, rej) => new GLTFLoader().load(GLB, res, undefined, rej));
+async function loadGlb(url) {
+  const gltf = await new Promise((res, rej) => new GLTFLoader().load(url, res, undefined, rej));
   const clips = {};
   for (const c of gltf.animations) clips[c.name] = c;
   for (const k in SRC) if (!clips[k]) throw new Error('glb missing clip ' + k);
   gltf.scene.updateMatrixWorld(true);
   // 轨道单位是厘米（髋局部平移 -107.59）；死亡片段的下坠是动作本身，不剥
   const clipSpeed = { walk: stripRootDrift(clips.walk, CM), run: stripRootDrift(clips.run, CM) };
-  return { proto: gltf.scene, clips, clipSpeed, scale: 1 };
+  const head = gltf.scene.getObjectByName('mixamorigHead');
+  const height = head ? head.getWorldPosition(new THREE.Vector3()).y : 1.8;   // 头顶世界高度 = 原模型自带的尺度
+  return { proto: gltf.scene, clips, clipSpeed, scale: 1, height };
 }
 
-export async function loadEnemyAssets() {
+/** 三种体型各一份资源；GLB 全挂时一起退回同一个占位体格（只是缩放不同）。 */
+export async function loadEnemyVariants() {
   try {
-    return await loadGlb();
+    const list = await Promise.all(TYPE_KEYS.map((k) => loadGlb(TYPES[k].glb)));
+    const out = {};
+    TYPE_KEYS.forEach((k, i) => { out[k] = { ...list[i], type: TYPES[k], key: k }; });
+    return out;
   } catch (err) {
     console.warn('[enemy] GLB 加载失败，退回占位体格', err);
   }
+  const puppet = await loadFbxPuppet();
+  const out = {};
+  for (const k of TYPE_KEYS) out[k] = { ...puppet, type: TYPES[k], key: k };
+  return out;
+}
+
+async function loadFbxPuppet() {
   const loader = new FBXLoader();
   const one = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
   const [idle, walk, run, attack, death] = await Promise.all(Object.values(SRC).map(one));
@@ -195,8 +220,22 @@ const _wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Enemy {
   constructor(assets, opts) {
+    const t = assets.type || TYPES.walker;
+    this.key = assets.key || 'walker';
+    this.bodyType = t;
+    // 逐只一份，碰撞半径 / 伤害 / 移动速度都按体型走（main.js 里的攻击判定也读它）
+    this.stats = {
+      walk: ENEMY.walkSpeed * t.walk,
+      run: ENEMY.runSpeed * t.run,
+      dmg: ENEMY.dmg * t.dmg,
+      radius: ENEMY.radius * t.radius,
+      reach: ENEMY.reach * t.radius,
+      sight: ENEMY.sight,
+      attackCD: ENEMY.attackCD,
+    };
     this.root = cloneSkinned(assets.proto);
-    this.root.scale.setScalar(assets.scale ?? CM);
+    const norm = assets.height > 0.2 ? (t.height ?? assets.height) / assets.height : 1;   // 归一化到目标身高
+    this.root.scale.setScalar((assets.scale ?? CM) * norm);
     this.root.position.set(opts.x, opts.y || 0, opts.z);
     this.root.traverse((o) => {
       if (!o.isMesh) return;
@@ -325,21 +364,21 @@ export class Enemy {
       if (!this.hitDone && this.atkT >= dur * 0.45) { this.hitDone = true; this.pendingHit = true; }
       if (this.atkT >= dur) { this.state = 'chase'; }
     } else {
-      const seen = dist < ENEMY.sight;
+      const seen = dist < this.stats.sight;
       const walking = this.cur === 'walk' || this.cur === 'run';
       // 已在走就多走到 1.43 m 才停，否则站在 1.71 m 线上会 idle/walk 逐帧互切、每切一次就 reset 片段
-      const nearLine = ENEMY.reach * (walking ? 0.75 : 0.9);
-      if (seen && dist <= ENEMY.reach && this.cd <= 0) {
+      const nearLine = this.stats.reach * (walking ? 0.75 : 0.9);
+      if (seen && dist <= this.stats.reach && this.cd <= 0) {
         this.state = 'attack';
         this.atkT = 0;
         this.hitDone = false;
-        this.cd = ENEMY.attackCD;
+        this.cd = this.stats.attackCD;
         this.play('attack', 0.12, ENEMY.attackRate);
       } else if (seen && dist > nearLine) {
         // 走/跑之间留 1.5 m 滞回带：正好卡在 6 m 边界上会逐帧来回切，每次都 reset 片段（看起来像走路不断重启）
         if (dist > 7) this.gait = 'run';
         else if (dist < 5.5) this.gait = 'walk';
-        const sp = this.gait === 'run' ? ENEMY.runSpeed : ENEMY.walkSpeed;
+        const sp = this.gait === 'run' ? this.stats.run : this.stats.walk;
         p.x += (dx / dist) * sp * dt;
         p.z += (dz / dist) * sp * dt;
         const cs = this.clipSpeed[this.gait];
@@ -356,7 +395,7 @@ export class Enemy {
       }
     }
 
-    if (resolve) resolve(p, ENEMY.radius, p.y);
+    if (resolve) resolve(p, this.stats.radius, p.y);
     if (groundAt) p.y = groundAt(p.x, p.z, p.y);
   }
 
