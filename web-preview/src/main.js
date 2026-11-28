@@ -4,11 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createWorld, stepVertical } from './world.js';
 import { setupForestLook, loadForest } from './forest.js';
+import { forestGroundMaterial, groundMaps, barkMaps } from './textures.js';
+import { scatterForest } from './forestDetail.js';
 import { addAtmo } from './atmo.js';
 import { createPostFX } from './postfx.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
 import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
+import { createHud, skillIcon, cardPresentation } from './hud.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
 import { loadEnemyVariants, Enemy, ENEMY, TYPES, TYPE_KEYS } from './enemy.js';
@@ -29,6 +32,19 @@ scene.background = new THREE.Color(0x0e1116);
 scene.fog = new THREE.Fog(0x0e1116, 22, 60);
 
 const params = new URLSearchParams(location.search);
+
+// ?texpreview=1：把程序化生成的地面/树皮贴图直接铺在页面上（只看贴图，不进 3D）
+if (params.has('texpreview')) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#101216;display:flex;align-items:center;justify-content:center;gap:18px';
+  const g = groundMaps(), b = barkMaps();
+  for (const t of [g.map, b.map]) {
+    const c = t.image;
+    c.style.cssText = 'width:430px;height:430px;object-fit:cover;box-shadow:0 0 0 1px #333';
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+}
 const useForest = params.get('scene') !== 'arena';   // 默认森林场景，?scene=arena 回木箱场地
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 520);   // 48 太窄，追尾镜头下侧后方来的僵尸完全看不见
 camera.layers.enable(1);            // layer1 = demo 技能特效（闪电/粒子/贴花都在 VFX 层）
@@ -63,7 +79,9 @@ scene.add(rim);
 
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(60, 72).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.95, metalness: 0 })
+  useForest && !params.has('flat')
+    ? forestGroundMaterial(30)      // 森林：程序化泥地/苔藓贴图，120 m 见方铺 4 m 一格的纹理
+    : new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.95, metalness: 0 })
 );
 ground.receiveShadow = true;
 scene.add(ground);
@@ -195,6 +213,7 @@ function setAnim(name, fade = 0.25) {
 const dbgEl = document.getElementById('dbg');
 const dbg = (s) => { if (dbgEl && params.has('dbg')) dbgEl.textContent += s + '\n'; };
 let forestLook = null;
+let forestDetail = null;
 let atmo = null;
 let sunT = 0;
 let postfx = null;
@@ -210,15 +229,17 @@ if (useForest) {
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）
   loadForest(scene, '/Forest_Morning.glb', (res) => {
     world.addBoxes(res.boxes);
+    if (!params.has('flat')) forestDetail = scatterForest(scene, { boxes: res.boxes, radius: 26 });   // 岩石/蕨草/蘑菇/倒木/萤火虫
     window.__forest = { trunks: res.boxes.length };
     const bb = new THREE.Box3().setFromObject(res.root);
     dbg('forest ok: trunks ' + res.boxes.length);
+    if (forestDetail) { const pr = document.getElementById('probe'); if (pr) pr.textContent = 'detail ' + JSON.stringify(forestDetail.counts); }
     dbg('bbox ' + bb.min.toArray().map((v) => v.toFixed(1)).join(',') + ' -> ' + bb.max.toArray().map((v) => v.toFixed(1)).join(','));
     const widths = res.boxes.map((b) => Math.max(b.maxx - b.minx, b.maxz - b.minz)).sort((a, b) => b - a);
     dbg('trunk w max ' + widths[0].toFixed(2) + ' med ' + widths[Math.floor(widths.length / 2)].toFixed(2));
     dbg('boxes ' + res.boxes.slice(0, 3).map((b) => '[' + ((b.minx + b.maxx) / 2).toFixed(1) + ',' + ((b.minz + b.maxz) / 2).toFixed(1) + ' w' + Math.max(b.maxx - b.minx, b.maxz - b.minz).toFixed(1) + ']').join(' '));
     console.log('forest ready: trunks', res.boxes.length);
-  }, (e) => { dbg('forest ERR ' + (e && e.message)); console.error('forest load failed', e); });
+  }, (e) => { dbg('forest ERR ' + (e && e.message)); console.error('forest load failed', e); }, { flat: params.has('flat') });
 }
 
 const glbParam = params.get('glb'); // ?glb=/DragonMan_Std_TPose.glb
@@ -383,13 +404,15 @@ function openCards() {
   cardChoices = prog.rollCards(3);
   if (!cardsEl) return;
   cardsEl.classList.add('show');
-  if (cardTagEl) cardTagEl.textContent = 'LEVEL ' + prog.level + '　·　选一张（按 1 / 2 / 3）';
+  if (cardTagEl) cardTagEl.textContent = 'GENOME LEVEL ' + String(prog.level + 1).padStart(2, '0') + ' · 选择一项突变';
   cardRowEl.innerHTML = '';
   cardChoices.forEach((card, i) => {
     const { title, desc } = cardText(card);
+    const visual = cardPresentation(card);
     const b = document.createElement('button');
-    b.className = 'card';
-    b.innerHTML = '<span class="n">' + (i + 1) + '</span><b>' + title + '</b><i>' + desc + '</i>';
+    b.className = 'card card-' + card.kind;
+    b.style.setProperty('--card-color', visual.color);
+    b.innerHTML = '<span class="n">0' + (i + 1) + '</span><span class="card-kind">' + visual.label + '</span><span class="card-icon">' + skillIcon(card.element) + '</span><b>' + title + '</b><i>' + desc + '</i><span class="card-pick">注入基因 <em>' + (i + 1) + '</em></span>';
     b.addEventListener('click', () => chooseCard(i));
     cardRowEl.appendChild(b);
   });
@@ -772,7 +795,7 @@ function collectPickup(p) {
   }
 }
 let crouched = false;   // C 键切换：蹲下（这个动作只有下蹲过程，起身用 0.35 s 淡出回站立）
-const gameEl = document.getElementById('game');
+const hud = createHud(document, { debug: params.has('dbg') || params.has('who') });
 const flashEl = document.getElementById('flash');
 function resetGame() {
   py = 0; vy = 0; grounded = true; takeoffT = -1;
@@ -989,11 +1012,13 @@ function update(dt) {
     world.tick(dt, performance.now() / 1000, { x: model.position.x, y: py, z: model.position.z }, 1.15, picked);
     for (const p of picked) collectPickup(p);
     playTime += dt;
-    if (gameEl) {
-      const alive = enemies.filter((e) => e.alive).length;
-      const head = downT > 0 ? '被击倒 · 重生中' : `HP ${Math.round(hp)} / ${hpMax}`;
-      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp}${params.has('who') ? ' · 地上 ' + world.active() + ' 个 · 箱 ' + world.props.filter((p) => p.kind === 'crate').length + ' 桶 ' + world.props.filter((p) => p.kind === 'barrel').length : ''} · ${playTime.toFixed(1)} s`;
-    }
+    hud.update({
+      hp, hpMax, level: prog.level, xp: prog.xp, need: prog.need,
+      wave: Math.max(1, wave), alive: enemies.filter((e) => e.alive).length,
+      time: playTime, down: downT > 0, powerups: pickedHeal + pickedXp, slots: prog.slots,
+      cooling: (element) => skills.cooling(element),
+      cooldown: (element) => (BALANCE.cooldown[element] ?? 2) * prog.cooldownMul(element),
+    });
     rig.target.lerp(
       new THREE.Vector3(model.position.x, model.position.y + (crouched ? 1.05 : 1.45), model.position.z),
       Math.min(1, dt * 7)
@@ -1024,6 +1049,7 @@ function update(dt) {
     forestLook.sun.target.updateMatrixWorld();
     forestLook.sun.shadow.camera.updateProjectionMatrix();
     forestLook.sky.position.copy(camera.position);
+    if (forestDetail && !params.has('still')) forestDetail.update(dt);
     if (atmo && !params.has('still')) atmo.update(dt, model.position);   // ?still=1 冻结雾片漂移，便于逐像素对照
     if (!params.has('still')) sunT += dt;
     if (sunT > 0.1) {          // 太阳缓慢移动：方位 ±20°、仰角 8~14°，光柱与天穹跟着同步

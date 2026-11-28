@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { forestBarkMaterial, forestGroundMaterial } from './textures.js';
 
 const SKY_TOP = new THREE.Color(0x8fb0c8);
 const SKY_HOR = new THREE.Color(0xdcd8cb);      // 偏暖，和光柱色温对齐（原 0xd7dde0 偏冷）
@@ -90,7 +91,8 @@ function trunkBoxes(root) {
   return boxes;
 }
 
-export function loadForest(scene, url, onDone, onErr) {
+export function loadForest(scene, url, onDone, onErr, opts = {}) {
+  const flat = !!opts.flat;   // ?flat=1：单色材质、无散布物
   const draco = new DRACOLoader().setDecoderPath('/draco/');
   const loader = new GLTFLoader().setDRACOLoader(draco);
   loader.load(url, (gltf) => {
@@ -104,7 +106,9 @@ export function loadForest(scene, url, onDone, onErr) {
       o.frustumCulled = false;
       const name = (o.material && o.material.name) || '';
       const base = MAT_COLOR[name];
-      const mat = new THREE.MeshStandardMaterial({
+      // 树皮/地面用程序化贴图（原来全是单色，凑近看像塑料）；其它材质保持纯色
+      // ?flat=1：退回装饰前的单色材质（同一份代码里拍「改前」对照）
+      const flatMat = new THREE.MeshStandardMaterial({
         color: base === undefined ? 0xb9bdb4 : base,
         roughness: name === 'Leaf' ? 0.62 : 0.9,
         metalness: 0,
@@ -112,7 +116,25 @@ export function loadForest(scene, url, onDone, onErr) {
         vertexColors: !!o.geometry.attributes.color,
         transparent: false,
       });
+      const mat = flat ? flatMat : name === 'Bark' ? forestBarkMaterial()
+        : name === 'Ground' ? forestGroundMaterial(3)
+        : new THREE.MeshStandardMaterial({
+          color: base === undefined ? 0xb9bdb4 : base,
+          roughness: name === 'Leaf' ? 0.62 : 0.9,
+          metalness: 0,
+          side: THREE.DoubleSide,
+          vertexColors: !!o.geometry.attributes.color,
+          transparent: false,
+        });
       if (name === 'BirdSil') { mat.color.setHex(0x0d0f12); }
+      // 叶片/草丛按网格名做固定随机色调偏移：整片森林原来只有一种绿，看着像塑料模型
+      if (!flat && (name === 'Leaf' || name === 'GrassM')) {
+        let h = 0;
+        for (let i = 0; i < o.name.length; i++) h = (h * 31 + o.name.charCodeAt(i)) >>> 0;
+        const t = 0.82 + ((h % 100) / 100) * 0.34;
+        const warm = 0.94 + (((h >> 7) % 100) / 100) * 0.16;
+        mat.color.setRGB(t * warm, t, t * (1.02 - (warm - 0.94) * 0.5));
+      }
       o.material = mat;
       o.userData.forest = true;
     });

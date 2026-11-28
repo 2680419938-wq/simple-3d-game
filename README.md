@@ -105,11 +105,30 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
   天空穹顶用 `ShaderMaterial` 做水平渐变（地平 #dcd8cb → 天顶 #8fb0c8，太阳方向加暖色辉光）、曝光 0.94。
 - 材质按名字重映射（原材质是节点程序化的，glTF 只剩名字）：Bark 深褐、Ground 灰绿、GrassM 绿、Leaf 用自带顶点色
   `leafcol`（GLB 里是 COLOR_0）、BirdSil 近黑；体积雾 `MorningFog` 网格直接丢弃，改由 three.js 的 fog 代替。
+  GLB 里 **images 0 / textures 0**，材质只剩名字，所以单色材质凑近看就是白模——Bark/Ground 现在改由运行时程序化贴图接管（见下节）。
 - 碰撞：加载后遍历 `*_Br_` 枝干网格，取 y<1.3 m 的顶点算 XZ 包围盒当树干（45 棵，中位宽 1.17 m），玩家圆半径 0.55 m，
   所以贴着树走会被挡住；树林无高低差，站台逻辑不参与。
 - 地面道具不再预摆固定点位（见「玩法原型」的道具段），改由 spawner 随机投放在空地上，所以森林里也不会再出现「球埋在树干里」。
 - 另外新增 `?pickup=heal@x,z;xp@x,z` 调试参数，用来在指定位置摆道具（截图用）；`?pt=<秒>` 快进道具补位、`?pickmax= / ?pickint=` 临时改上限与间隔。
 - `?scene=arena` 可回到木箱场地测跳跃与踩台面。
+
+### 地表细节（程序化贴图 + 散布物）
+
+GLB 里没有任何贴图（node 读 JSON 块确认 images 0 / textures 0），原来按材质名给单色，凑近看树皮是一根光溜的深褐圆柱。现在加了两层零素材的细节：
+
+- **程序化贴图**（`web-preview/src/textures.js`，纯 canvas，不载入任何图片）：
+  `valueNoise`（格点取模 → 无缝平铺）叠 `fbm` 出 512² 灰度高度图，再 Sobel 差分 + 环绕取样生成切线空间法线贴图。
+  地面 = 大块苔藓（`m = clamp((patch-0.40)*3.2)`）+ 落叶 + 碎石颗粒，明暗跨度 `shade = 0.66 + 0.62*grain`；
+  树皮 = 竖向裂纹 + 苔痕 + 宽棱，并给每行加低频横向抖动 `wob = (v[...]-0.5)*0.06`——不加抖动就是整齐的「灯芯绒」直条纹。
+- **实测数值**（`?texpreview=1` 截图 + Pillow 统计）：地面 mean (112,110,94) / std 38.6；树皮首版 mean (37,31,26) / std 9.5，
+  太暗太平，改 `k = 0.30 + 0.95*n` 与深沟因子 `0.55 + 0.65*crack` 才有明暗层次。
+- **散布物**（`web-preview/src/forestDetail.js` 的 `scatterForest(scene, { boxes, radius: 26 })`，定种随机，每次进游戏一样）：
+  岩石 44 / 草簇 220 / 蘑菇 34 / 倒木 7 / 树桩 5 / 萤火虫 150；岩石与草用 InstancedMesh（3 个几何变体），
+  放置用拒绝采样避开树干 AABB（`boxes` 来自 `loadForest` 的碰撞盒），萤火虫是 `THREE.Points` + AdditiveBlending 并做漂移明灭。
+- **叶片色差**：Leaf/GrassM 按网格名 hash 取固定色调偏移（`t = 0.82 + (h%100)/100*0.34`），原来整片森林只有一种绿。
+- **同机位对照**：`?flat=1` 退回装饰前的单色材质且不撒散布物（同一份代码内的 before 开关，避免拿旧构建当对照——
+  旧截图里 HUD 还是底栏按键条，根本不是一个版本）；`?texpreview=1` 把两张程序化贴图铺在屏幕上直接看。
+  证据 `_shots/skills/CMP_forest.png`（2×2，左 `?flat=1` 右默认，两种机位）。
 
 ### 大气与后处理
 

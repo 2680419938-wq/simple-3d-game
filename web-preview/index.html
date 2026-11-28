@@ -1,79 +1,89 @@
-<!doctype html>
-<html lang="zh">
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<title>简单3d游戏 · three.js 第三人称验证</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>XENO // 异形：林海突围</title>
+<link rel="icon" href="data:,">
 <style>
-  html,body{margin:0;height:100%;background:#0d1015;overflow:hidden;font:13px/1.5 -apple-system,"Segoe UI",sans-serif;color:#dfe6f2}
-  canvas{display:block}
-  #hud{position:fixed;left:16px;top:14px;max-width:calc(100vw - 32px);pointer-events:none;text-shadow:0 1px 3px #000}
-  #cliplist{font-size:12px}
-  #hud b{font-size:15px;letter-spacing:.5px}
-  #hud .k{color:#8fa3bf}
-  #stats{position:fixed;right:16px;top:14px;text-align:right;color:#8fa3bf;font-variant-numeric:tabular-nums}
-  #loading{position:fixed;inset:0;display:grid;place-items:center;color:#8fa3bf}
-  #game{position:fixed;left:50%;top:12px;transform:translateX(-50%);font-size:15px;letter-spacing:.4px;color:#9fe6ff;text-shadow:0 1px 4px #000;pointer-events:none;font-variant-numeric:tabular-nums}
-  #game.win{color:#8dffa8;font-size:18px}
-  #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 42%, rgba(8,12,16,0.34) 100%)}
-  #flash{position:fixed;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen}
-
-  #cards{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:rgba(6,10,16,.62);z-index:20}
-  #cards.show{display:flex}
-  #cardtag{font-size:13px;letter-spacing:2px;color:#9fe6ff;text-shadow:0 1px 4px #000}
-  #cardrow{display:flex;gap:14px}
-  #cards .card{position:relative;width:210px;min-height:158px;padding:16px 14px;border-radius:10px;border:1px solid #3a4a60;background:linear-gradient(160deg,rgba(28,40,58,.96),rgba(14,20,30,.96));color:#dfe9f5;font:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:transform .12s,border-color .12s,box-shadow .12s}
-  #cards .card:hover{transform:translateY(-3px);border-color:#5fd0ff;box-shadow:0 0 18px rgba(95,208,255,.35)}
-  #cards .card b{font-size:15px;color:#fff}
-  #cards .card i{font-style:normal;font-size:12px;line-height:1.5;color:#9fb2c8}
-  #cards .card .n{position:absolute;right:11px;top:9px;font-size:11px;color:#6d819b}
-  #probe{position:fixed;left:12px;top:92px;z-index:30;display:none;white-space:pre;font:11px/1.5 ui-monospace,Consolas,monospace;color:#9fe4ff;background:rgba(8,12,18,.82);padding:8px 10px;border-radius:6px;pointer-events:none}
-#keys{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;max-width:calc(100vw - 32px);pointer-events:none;font-size:12px;color:#9fb2c8;text-shadow:0 1px 3px #000}
-  #keys span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-  #keys kbd{display:inline-block;min-width:16px;padding:1px 6px;border-radius:4px;border:1px solid #46566d;border-bottom-width:2px;background:linear-gradient(180deg,rgba(58,74,96,.92),rgba(30,40,54,.92));color:#e6eef8;font:inherit;font-size:11px;line-height:1.45;text-align:center;text-shadow:none}
-  #dbg{position:fixed;left:12px;bottom:10px;font-size:12px;line-height:1.45;color:#7fd4ff;white-space:pre;text-shadow:0 1px 3px #000;pointer-events:none;opacity:.9}
+:root{font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#dce8df;background:#050908;font-synthesis:none;--acid:#c9f77a;--mint:#70d8b0;--line:rgba(166,210,181,.23);--panel:rgba(8,16,14,.82)}
+*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block}#c{position:fixed;inset:0;width:100%;height:100%}#flash{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0}
+#vig{position:fixed;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at center,transparent 42%,rgba(0,5,4,.18) 70%,rgba(0,3,2,.66) 100%);box-shadow:inset 0 0 90px rgba(0,0,0,.48)}
+#vig:after{content:"";position:absolute;inset:0;opacity:.07;background:repeating-linear-gradient(0deg,transparent 0,transparent 3px,rgba(162,229,191,.22) 4px)}
+.hud-panel{background:linear-gradient(135deg,rgba(18,30,25,.88),var(--panel));border:1px solid var(--line);box-shadow:0 12px 32px rgba(0,0,0,.24),inset 0 0 24px rgba(83,143,109,.035);clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,13px 100%,0 calc(100% - 13px))}
+#brand{position:fixed;z-index:5;top:24px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;pointer-events:none;text-shadow:0 2px 12px #000}
+.brand-sigil{width:31px;height:35px;color:var(--acid)}.brand-sigil svg{width:100%;height:100%}
+#brand strong{display:block;font-size:21px;line-height:1;letter-spacing:7px;font-weight:600}#brand span{display:block;margin-top:6px;font-size:8px;letter-spacing:2.2px;color:#9eb0a5}
+#mission{position:fixed;z-index:5;left:24px;top:24px;width:254px;padding:14px 16px 13px;pointer-events:none}
+.panel-kicker{display:flex;align-items:center;gap:7px;font-size:9px;letter-spacing:1.7px;color:#93aa9c;text-transform:uppercase}.live-dot{width:5px;height:5px;border-radius:50%;background:var(--acid);box-shadow:0 0 8px var(--acid)}#mission-code{margin-left:auto;color:#60756a;font-size:8px}
+.wave-row{display:flex;align-items:flex-end;justify-content:space-between;margin-top:12px;padding-bottom:11px;border-bottom:1px solid var(--line)}.wave-label{font-size:10px;letter-spacing:2px;color:#8da297}.wave-number{font:300 40px/34px "Segoe UI",sans-serif;letter-spacing:-2px;color:#edf7e9}.wave-number small{font-size:10px;letter-spacing:1px;color:var(--acid);margin-left:8px;vertical-align:middle}
+.mission-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:11px}.mission-stat span{display:block;font-size:8px;letter-spacing:1.2px;color:#748a7e}.mission-stat b{display:block;margin-top:4px;font-size:14px;font-weight:500;letter-spacing:1px;color:#d9e8dd;font-variant-numeric:tabular-nums}#threat-value{font-size:11px;color:var(--acid);padding-top:2px}
+#status-line{margin-top:10px;font-size:9px;letter-spacing:1px;color:#7f9b8b;white-space:nowrap}
+#reticle{position:fixed;z-index:4;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);pointer-events:none;opacity:.68;border:1px solid rgba(202,241,184,.3);border-radius:50%}
+#reticle:before,#reticle:after{content:"";position:absolute;background:rgba(213,246,197,.68)}#reticle:before{width:6px;height:1px;left:11px;top:14px}#reticle:after{height:6px;width:1px;left:14px;top:11px}
+#reticle i{position:absolute;width:5px;height:5px;border-color:var(--acid);opacity:.8}#reticle i:nth-child(1){left:-4px;top:12px;border-left:1px solid}#reticle i:nth-child(2){right:-4px;top:12px;border-right:1px solid}
+.screen-corner{position:fixed;z-index:4;width:26px;height:26px;pointer-events:none;opacity:.36;border-color:var(--acid)}.screen-corner.tl{left:12px;top:12px;border-left:1px solid;border-top:1px solid}.screen-corner.tr{right:12px;top:12px;border-right:1px solid;border-top:1px solid}.screen-corner.bl{left:12px;bottom:12px;border-left:1px solid;border-bottom:1px solid}.screen-corner.br{right:12px;bottom:12px;border-right:1px solid;border-bottom:1px solid}
+#vitals{position:fixed;z-index:5;left:24px;bottom:24px;width:286px;padding:14px 16px 13px;pointer-events:none;transition:border-color .2s}
+.identity{display:flex;align-items:center;gap:11px;margin-bottom:12px}.level-hex{width:43px;height:43px;display:grid;place-items:center;position:relative;color:var(--acid);background:rgba(155,210,112,.08);clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%);border:1px solid var(--line)}
+.level-hex span{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}.identity-copy{flex:1}.identity-copy strong{display:block;font-size:13px;letter-spacing:3px;font-weight:500}.identity-copy small{display:block;margin-top:5px;color:#768f80;font-size:8px;letter-spacing:1.5px}.biomass{text-align:right}.biomass b{display:block;color:var(--acid);font-size:15px;font-weight:500}.biomass span{font-size:8px;color:#71877a;letter-spacing:1px}
+.bar-label{display:flex;justify-content:space-between;align-items:center;margin:8px 0 5px;font-size:9px;letter-spacing:1.1px;color:#8ea398}.bar-label b{font-size:11px;font-weight:500;color:#dce8df;font-variant-numeric:tabular-nums}.bar-label b em{font-style:normal;color:#71877a;font-size:9px}.bar{height:6px;background:rgba(115,145,126,.13);position:relative;overflow:hidden;transform:skewX(-16deg)}.bar-fill{position:absolute;inset:0;transform-origin:left center;transform:scaleX(1);background:linear-gradient(90deg,#568d65,var(--acid));box-shadow:0 0 12px rgba(190,239,119,.32);transition:transform .12s linear}.xp .bar{height:3px}.xp .bar-fill{background:#66baa0;box-shadow:none}.xp .bar-label{margin-top:10px;margin-bottom:5px}.critical{border-color:rgba(255,92,91,.55)!important}.critical .hp .bar-fill{background:linear-gradient(90deg,#893d3c,#ff6c65);box-shadow:0 0 12px rgba(255,71,68,.35)}.critical .identity-copy strong{color:#ff8c83}
+#skillbar{position:fixed;z-index:5;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:9px;padding:10px 14px 9px;pointer-events:none;background:linear-gradient(180deg,rgba(13,23,19,.7),rgba(5,11,9,.88));border-top:1px solid rgba(166,210,181,.18);border-bottom:1px solid rgba(166,210,181,.12);clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%,0 12px)}
+.skill-slot{--skill-color:#82968a;--cooldown-angle:0deg;width:68px;text-align:center;position:relative;color:var(--skill-color)}.skill-key{position:absolute;z-index:4;left:7px;top:-3px;width:17px;height:17px;display:grid;place-items:center;background:#15221c;border:1px solid #51665a;color:#d9e6db;font-size:9px;clip-path:polygon(0 0,100% 0,100% 75%,75% 100%,0 100%)}
+.skill-ring{position:relative;width:51px;height:51px;margin:0 auto 6px;border-radius:50%;border:1px solid color-mix(in srgb,var(--skill-color) 50%,transparent);background:radial-gradient(circle,rgba(80,112,91,.13),rgba(2,8,6,.8));box-shadow:inset 0 0 12px rgba(0,0,0,.5)}.skill-ring:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid rgba(134,170,147,.1);border-top-color:var(--skill-color);opacity:.45}
+.skill-icon{position:absolute;inset:9px;color:var(--skill-color);transition:opacity .15s}.skill-icon svg{width:100%;height:100%}.skill-cooldown{position:absolute;inset:-1px;border-radius:50%;background:conic-gradient(from 0deg,rgba(1,5,4,.88) 0deg var(--cooldown-angle),transparent var(--cooldown-angle) 360deg);transition:opacity .1s}.skill-cd{position:absolute;z-index:3;inset:0;display:grid;place-items:center;color:#f0f6ee;font-size:14px;font-weight:500;text-shadow:0 1px 4px #000;font-variant-numeric:tabular-nums}.skill-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;letter-spacing:.5px;color:#a8b9ae}.skill-state{display:block;margin-top:3px;font-size:6px;letter-spacing:1px;color:#576b60}.ready .skill-state{color:var(--skill-color)}.ready .skill-ring{box-shadow:0 0 13px color-mix(in srgb,var(--skill-color) 13%,transparent),inset 0 0 12px rgba(0,0,0,.5)}.ready .skill-cooldown{opacity:0}.cooling .skill-icon{opacity:.32}.locked{--skill-color:#607068!important}.locked .skill-ring{border-style:dashed;opacity:.65}.locked .skill-icon{opacity:.26}.locked .skill-name{color:#5f7066}
+#keys{position:fixed;z-index:5;right:25px;bottom:27px;display:grid;grid-template-columns:1fr 1fr;gap:9px 15px;pointer-events:none;color:#809488;font-size:9px;letter-spacing:.5px}#keys span{white-space:nowrap}kbd{display:inline-block;min-width:24px;padding:3px 5px;margin-right:5px;text-align:center;font:8px "Segoe UI",sans-serif;color:#b9c9bd;border:1px solid rgba(152,185,163,.28);border-bottom-color:rgba(152,185,163,.5);background:rgba(8,15,12,.66);border-radius:2px}
+#down-indicator{position:fixed;z-index:6;left:50%;top:63%;transform:translateX(-50%);padding:9px 18px;color:#ff9c8c;border-left:1px solid #ff7669;border-right:1px solid #ff7669;background:rgba(34,7,6,.68);font-size:10px;letter-spacing:2px;opacity:0;pointer-events:none;transition:opacity .2s}.player-down #down-indicator{opacity:1}.player-down #reticle{opacity:.15}
+#cards{display:none;position:fixed;inset:0;z-index:20;background:radial-gradient(circle at 50% 45%,rgba(20,39,30,.36),rgba(1,5,4,.88));backdrop-filter:blur(7px);align-items:center;justify-content:center;flex-direction:column;padding:30px}
+.evolution-head{width:min(900px,92vw);display:flex;align-items:center;gap:20px;margin-bottom:25px}.evolution-symbol{width:58px;height:66px;color:var(--acid);opacity:.8}.evolution-symbol svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.2}#cardtag{font-size:9px;letter-spacing:2.5px;color:var(--acid)}#cardtitle{font-size:30px;font-weight:300;letter-spacing:9px;margin:7px 0 5px;color:#eef6e9}.evolution-sub{margin:0;font-size:10px;color:#789083;letter-spacing:1.4px}
+#cards.show{display:flex}#cardrow{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;width:min(900px,92vw)}
+#cards .card{--card-color:var(--acid);position:relative;height:278px;padding:22px 21px 18px;text-align:left;overflow:hidden;cursor:pointer;color:#dce8df;background:linear-gradient(155deg,rgba(25,40,32,.97),rgba(7,14,11,.98));border:1px solid rgba(149,190,161,.28);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));transition:transform .18s,border-color .18s,background .18s;pointer-events:auto;font-family:inherit}
+#cards .card:before{content:"";position:absolute;left:0;top:0;width:3px;height:54px;background:var(--card-color);box-shadow:0 0 14px var(--card-color)}#cards .card:after{content:"";position:absolute;width:140px;height:140px;right:-45px;top:-50px;border-radius:50%;background:var(--card-color);opacity:.035;filter:blur(4px)}
+#cards .card:hover,#cards .card:focus-visible{transform:translateY(-6px);border-color:var(--card-color);background:linear-gradient(155deg,rgba(35,54,42,.99),rgba(9,18,14,.99));outline:none}#cards .n{position:absolute;right:15px;top:13px;font-size:10px;color:#65796d;font-weight:400;letter-spacing:1px}.card-kind{display:block;font-size:8px;letter-spacing:2px;color:var(--card-color)}.card-icon{display:grid;place-items:center;width:65px;height:65px;margin:21px 0 18px;color:var(--card-color);border:1px solid color-mix(in srgb,var(--card-color) 35%,transparent);background:color-mix(in srgb,var(--card-color) 5%,transparent);transform:rotate(45deg)}.card-icon svg{width:43px;height:43px;transform:rotate(-45deg)}#cards .card b{display:block;font-size:18px;letter-spacing:2px;font-weight:400;color:#edf4e9}#cards .card i{display:block;margin-top:10px;font-size:11px;line-height:1.7;font-style:normal;color:#8fa497}.card-pick{position:absolute;left:21px;bottom:16px;font-size:8px;letter-spacing:1.5px;color:#687e70}.card-pick em{font-style:normal;color:var(--card-color);margin-left:7px}
+#cardhint{margin-top:22px;font-size:9px;color:#62786a;letter-spacing:1.5px}#cardhint b{color:#b8cbbd;font-weight:400;border:1px solid #465c4e;padding:2px 5px;margin:0 3px}
+#loading{position:fixed;inset:0;z-index:30;background:#050b08;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--acid)}.loader-glyph{width:60px;height:70px;margin-bottom:22px;animation:pulse 1.8s ease-in-out infinite}.loader-glyph svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1}#loading strong{font-size:14px;font-weight:400;letter-spacing:5px}#loading span{margin-top:11px;font-size:9px;color:#617b6b;letter-spacing:2px}.load-track{width:190px;height:1px;background:#17271e;margin-top:24px;overflow:hidden}.load-track i{display:block;width:45%;height:100%;background:var(--acid);animation:scan 1.2s ease-in-out infinite}
+.debug-only{display:none}.debug-mode .debug-only{display:block}#hud,#stats,#dbg{position:fixed;z-index:40;padding:10px;background:rgba(0,0,0,.88);font:11px/1.5 monospace;white-space:pre;pointer-events:none;border:1px solid #42604d}#hud{left:10px;top:185px}#stats{right:10px;top:10px}#dbg{right:10px;bottom:105px;max-width:48vw}
+@keyframes pulse{50%{opacity:.4;filter:drop-shadow(0 0 8px var(--acid))}}@keyframes scan{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
+@media(max-width:900px){#brand{left:auto;right:24px;transform:none}#keys{display:none}#vitals{width:240px;left:14px;bottom:16px}#mission{left:14px;top:14px;width:224px}#skillbar{left:auto;right:14px;bottom:16px;transform:none;gap:4px;padding:9px}.skill-slot{width:56px}.skill-ring{width:45px;height:45px}.skill-icon{inset:8px}}
+@media(max-width:650px){#brand{display:none}#mission{transform:scale(.86);transform-origin:top left}#vitals{bottom:105px;width:230px}#skillbar{left:50%;right:auto;transform:translateX(-50%)}.evolution-head{margin-bottom:14px}.evolution-symbol{display:none}#cardtitle{font-size:24px}#cardrow{grid-template-columns:1fr;max-height:62vh;overflow:auto;gap:10px}#cards .card{height:145px;padding:16px 18px}.card-icon{width:48px;height:48px;margin:12px 0 8px}.card-icon svg{width:32px;height:32px}#cards .card b{font-size:15px}#cards .card i{margin-top:5px}.card-pick{left:auto;right:18px;bottom:14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud">
-  <b>简单3d游戏 · <span id="lodname">LOD0</span></b><br />
-  <span class="k" id="cliplist"></span><br />
-  <span class="k" id="state"></span>
-</div>
-<div id="stats"></div>
-<div id="game"></div>
-<div id="probe"></div>
-<div id="keys">
-  <span><kbd>WASD</kbd>移动</span>
-  <span><kbd>Space</kbd>跳</span>
-  <span><kbd>Shift</kbd>冲刺</span>
-  <span><kbd>点击</kbd>锁定视角 · <kbd>鼠标</kbd>转</span>
-    <span><kbd>滚轮</kbd>远近</span>
-  <span><kbd>J</kbd>挥击</span>
-  <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd>技能</span>
-  <span><kbd>L</kbd>升级</span>
-  <span><kbd>K</kbd>解锁技能</span>
-  <span><kbd>M</kbd>静音</span>
-  <span><kbd>R</kbd>重开</span>
-</div>
-<div id="dbg"></div>
 <div id="vig"></div>
 <div id="flash"></div>
-<div id="cards"><div id="cardtag"></div><div id="cardrow"></div></div>
-<div id="loading">loading model …</div>
-<script>
-  // Runs before the module script: under file:// the ES module is blocked by CORS,
-  // so this guard has to be a classic inline script or it never executes.
-  if (location.protocol === 'file:') {
-    document.getElementById('loading').innerHTML =
-      '<div style="text-align:center;line-height:1.9">' +
-      '<b style="font-size:16px">需要用 HTTP 打开，不能双击 index.html</b><br>' +
-      '浏览器在 file:// 下会拦截 ES 模块和 .glb 的读取，所以页面会一直停在 loading。<br><br>' +
-      '在 <code>web-preview</code> 目录执行 <code>pnpm dev</code>，然后访问<br>' +
-      '<a style="color:#7ea6ff;font-size:15px" href="http://localhost:5199/">http://localhost:5199/</a>' +
-      '</div>';
-  }
-</script>
+<i class="screen-corner tl"></i><i class="screen-corner tr"></i><i class="screen-corner bl"></i><i class="screen-corner br"></i>
+<header id="brand"><div class="brand-sigil"><svg viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M20 2 36 11v22L20 42 4 33V11L20 2Z"/><path d="m12 13 8 8 8-8M12 31l8-8 8 8M20 3v10M20 29v11"/></svg></div><div><strong>XENO</strong><span>EXO-SURVIVAL / SECTOR 07</span></div></header>
+<section id="mission" class="hud-panel">
+  <div class="panel-kicker"><i class="live-dot"></i>作战遥测<span id="mission-code">SECTOR 07</span></div>
+  <div class="wave-row"><span class="wave-label">INFECTION WAVE</span><div class="wave-number"><span id="wave-value">01</span><small>波次</small></div></div>
+  <div class="mission-stats"><div class="mission-stat"><span>感染体</span><b id="enemy-value">00</b></div><div class="mission-stat"><span>任务时间</span><b id="time-value">00:00</b></div><div class="mission-stat"><span>威胁等级</span><b id="threat-value">可控</b></div></div>
+  <div id="status-line">清除感染体 · 保持移动</div>
+</section>
+<div id="reticle"><i></i><i></i></div>
+<div id="down-indicator">组织信号中断 // 重构中</div>
+<section id="vitals" class="hud-panel">
+  <div class="identity"><div class="level-hex"><span id="level-value">01</span></div><div class="identity-copy"><strong>XENO</strong><small>ALIEN / ADAPTIVE ORGANISM</small></div><div class="biomass"><b id="biomass-value">0</b><span>道具</span></div></div>
+  <div class="hp"><div class="bar-label"><span>生命体征 // VITALS</span><b><span id="hp-value">100</span> <em>/ <span id="hp-max">100</span></em></b></div><div class="bar"><i id="hp-fill" class="bar-fill"></i></div></div>
+  <div class="xp"><div class="bar-label"><span>进化同步率</span><b id="xp-value">0 / 8</b></div><div class="bar"><i id="xp-fill" class="bar-fill"></i></div></div>
+</section>
+<div id="skillbar" role="group" aria-label="技能栏">
+  <div class="skill-slot locked" data-slot="0"><span class="skill-key">1</span><div class="skill-ring"><div class="skill-icon"></div><div class="skill-cooldown"></div><span class="skill-cd"></span></div><span class="skill-name">未解锁</span><span class="skill-state">LOCKED</span></div>
+  <div class="skill-slot locked" data-slot="1"><span class="skill-key">2</span><div class="skill-ring"><div class="skill-icon"></div><div class="skill-cooldown"></div><span class="skill-cd"></span></div><span class="skill-name">未解锁</span><span class="skill-state">LOCKED</span></div>
+  <div class="skill-slot locked" data-slot="2"><span class="skill-key">3</span><div class="skill-ring"><div class="skill-icon"></div><div class="skill-cooldown"></div><span class="skill-cd"></span></div><span class="skill-name">未解锁</span><span class="skill-state">LOCKED</span></div>
+  <div class="skill-slot locked" data-slot="3"><span class="skill-key">4</span><div class="skill-ring"><div class="skill-icon"></div><div class="skill-cooldown"></div><span class="skill-cd"></span></div><span class="skill-name">未解锁</span><span class="skill-state">LOCKED</span></div>
+</div>
+<div id="keys"><span><kbd>WASD</kbd>移动</span><span><kbd>1—4</kbd>技能</span><span><kbd>Shift</kbd>疾跑</span><span><kbd>空格</kbd>闪避</span><span><kbd>左键</kbd>攻击</span><span><kbd>右键</kbd>视角</span></div>
+<section id="cards">
+  <div class="evolution-head"><div class="evolution-symbol"><svg viewBox="0 0 58 66"><path d="M29 2 54 16v34L29 64 4 50V16L29 2Z"/><path d="M18 12c0 15 22 26 22 42M40 12C40 27 18 38 18 54M19 17h20M17 27h24M17 40h24M19 49h20"/></svg></div><div><span id="cardtag">GENOME SEQUENCE READY</span><h2 id="cardtitle">进化选择</h2><p class="evolution-sub">选择一种适应性突变 · 时间已冻结</p></div></div>
+  <div id="cardrow"><button class="card"></button><button class="card"></button><button class="card"></button></div>
+  <div id="cardhint">按 <b>1</b> <b>2</b> <b>3</b> 或点击卡牌完成基因注入</div>
+</section>
+<div id="loading"><div class="loader-glyph"><svg viewBox="0 0 58 66"><path d="M29 2 54 16v34L29 64 4 50V16L29 2Z"/><path d="m18 17 11 12 11-12M18 49l11-12 11 12M29 3v16M29 39v23"/></svg></div><strong>正在唤醒异形</strong><span>ESTABLISHING NEURAL LINK</span><div class="load-track"><i></i></div></div>
+<div id="hud" class="debug-only"><div id="state"></div><div id="stat"></div><div id="frame"></div></div>
+<div id="stats" class="debug-only"></div>
+<div id="dbg" class="debug-only"></div>
+<div id="asset-info" hidden><span id="lodname"></span><span id="cliplist"></span><span id="probe"></span></div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>
