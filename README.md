@@ -82,6 +82,11 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 ## 快速上手
 
+**一键启动（推荐）**：双击仓库根目录的 `启动游戏.cmd`，它会做完四件事——缺依赖就 `npm install`、`dist` 比 `src` 旧就重新构建、5199 端口没服务就以隐藏进程拉起 `web-preview/tools/serve.mjs`、最后用默认浏览器打开 http://127.0.0.1:5199/ 。已经有服务在跑时不会重复起（跑完 `Get-CimInstance Win32_Process` 里只有一个 `serve.mjs`）。想换端口：`set PORT=5200` 后再双击。
+
+- 实现：`web-preview/tools/launch.mjs`（Node，纯 `node:` 模块，无新依赖）；`.cmd` 只是 ASCII 包装层（**batch 里的中文会按 ANSI 解码成乱码并破坏 `if (...)` 解析**，所以日志一律由 Node 打印）。
+- 命令行入口：`node web-preview/tools/launch.mjs`。
+
 **看模型**：双击 `启动预览.cmd`，浏览器打开 http://127.0.0.1:5199/
 带参数（`?glb=/Alien_Walk_Jump_2k.glb` 换模型、`?lod=1|2` 切龙人 LOD、`?yaw=45&pitch=10&dist=4` 定视角、`?jump=1` 自动起跳）。
 按键：WASD 移动、Shift 跑（真 Run，5.3 m/s）、**空格跳跃**、**C 蹲下/起身**、**R 重开**、鼠标左键拖动转视角、滚轮缩放。
