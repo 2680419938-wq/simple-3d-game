@@ -48,7 +48,7 @@ export const BALANCE = {
   hpGrowth: 1.13,    // 每波血量乘数
   killHeal: 2,       // 每次击杀回血
   levelHeal: 0.2,    // 每级回血（占最大生命比例）
-  pickupHeal: 12,    // 地面回血道具的恢复量
+  pickupHeal: 8,     // 地面回血道具的恢复量
   pickupXp: 2,       // 地面经验道具给的经验（1 击杀 = 1）
 };
 

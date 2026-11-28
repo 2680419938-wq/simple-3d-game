@@ -676,7 +676,10 @@ let py = 0, vy = 0, grounded = true, takeoffT = -1, wasGrounded = true;
 let playTime = 0;
 
 // ---- 地面道具：随机投放，两种（回血 / 经验） ----
-const PICKUP = { max: 7, interval: 1.6, rMin: 4.0, rMax: 8.4, minDist: 2.5, maxTop: 1.6 };
+const PICKUP = { max: 3, interval: 4.5, rMin: 4.5, rMax: 8.8, minDist: 3.0, maxTop: 1.6 };
+// __pickupTune：截图/调平衡用，同一份代码可对比新旧投放量
+if (params.has('pickmax')) PICKUP.max = Math.max(0, parseInt(params.get('pickmax'), 10) || 0);
+if (params.has('pickint')) PICKUP.interval = Math.max(0.2, parseFloat(params.get('pickint')) || 4.5);
 let pickupT = 0, pickedHeal = 0, pickedXp = 0, pickupSeeded = false;
 
 /** 在场地里随机找一个够得着的点投放道具（离玩家太近/台子太高就重掷）。 */
@@ -906,7 +909,15 @@ function update(dt) {
           if (hit) world.spawnPickup(hit[1], parseFloat(hit[2]), 0.55, parseFloat(hit[3]));
         }
       } else {
-        for (let i = 0; i < 3; i++) spawnPickupAt();
+        for (let i = 0; i < 2; i++) spawnPickupAt();
+      }
+      // ?pt=<秒>：快进道具补位逻辑（无头截图只推进 ~0.4 s，正常拍不出累计过程）
+      const pt = parseFloat(params.get('pt'));
+      if (pt > 0) {
+        for (let t = 0; t < pt; t += 1 / 30) {
+          pickupT -= 1 / 30;
+          if (pickupT <= 0 && world.active() < PICKUP.max) { spawnPickupAt(); pickupT = PICKUP.interval; }
+        }
       }
     }
     pickupT -= dt;
@@ -921,7 +932,7 @@ function update(dt) {
     if (gameEl) {
       const alive = enemies.filter((e) => e.alive).length;
       const head = downT > 0 ? '被击倒 · 重生中' : `HP ${Math.round(hp)} / ${hpMax}`;
-      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp} · ${playTime.toFixed(1)} s`;
+      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp}${params.has('who') ? ' · 地上 ' + world.active() + ' 个' : ''} · ${playTime.toFixed(1)} s`;
     }
     rig.target.lerp(
       new THREE.Vector3(model.position.x, model.position.y + (crouched ? 1.05 : 1.45), model.position.z),
