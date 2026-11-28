@@ -32,10 +32,11 @@ const _dir = new THREE.Vector3();
  * 只保留「命中查询 + 扣血」。
  */
 class Combat {
-  constructor(getEnemies, radiusOf, onHit) {
+  constructor(getEnemies, radiusOf, onHit, world = null) {
     this.getEnemies = getEnemies;
     this.radiusOf = radiusOf;
     this.onHit = onHit;
+    this.onWorld = world;      // { sphere(x,z,r,dmg), line(ax,az,bx,bz,r0,r1,dmg) }：砸木箱/爆炸桶
     this.elapsed = 0;
     this.nextCastId = 1;
     this.damageScale = 1;
@@ -80,16 +81,18 @@ class Combat {
     const state = ability.gameplay;
     if (!state) return;
     ability.pointAt(1, _end).setY(0);
-    let hits;
-    if (profile.mode.endsWith('sphere')) {
-      hits = this._sphere(_end, this._radius(ability, profile, 'radius', 'radiusKey', 1));
-    } else {
-      hits = this._line(ability.origin, _end,
-        this._radius(ability, profile, 'startRadius', 'startRadiusKey', 0.5),
-        this._radius(ability, profile, 'endRadius', 'endRadiusKey', 0.5));
-    }
+    const sphere = profile.mode.endsWith('sphere');
+    const rs = sphere ? this._radius(ability, profile, 'radius', 'radiusKey', 1) : 0;
+    const r0 = this._radius(ability, profile, 'startRadius', 'startRadiusKey', 0.5);
+    const r1 = this._radius(ability, profile, 'endRadius', 'endRadiusKey', 0.5);
+    const hits = sphere ? this._sphere(_end, rs) : this._line(ability.origin, _end, r0, r1);
     const base = this.baseDmg?.[ability.element] ?? profile.damage;
     const dmg = base * this.damageScale * (this.dmgMul[ability.element] ?? 1);
+    // 同一发技能也砸场景：木箱吃伤害、爆炸桶可能被打爆（tick 技能按 tick 重复结算）
+    if (this.onWorld) {
+      if (sphere) this.onWorld.sphere?.(_end.x, _end.z, rs, dmg);
+      else this.onWorld.line?.(ability.origin.x, ability.origin.z, _end.x, _end.z, r0, r1, dmg);
+    }
     for (const e of hits) {
       if (profile.radial) _dir.subVectors(e.root.position, _end).setY(0);
       else _dir.copy(ability.direction).setY(0);
@@ -131,7 +134,7 @@ class Combat {
   }
 }
 
-export function createSkills({ scene, camera, getEnemies, radiusOf = 0.5, onHit = null }) {
+export function createSkills({ scene, camera, getEnemies, radiusOf = 0.5, onHit = null, world = null }) {
   // 所有特效材质的软边都靠 softFade(frame.uSceneDepth, ...) 裁掉与地面的穿插；
   // 本项目还没有打包深度 prepass，先用一张「远平面」占位贴图让软边恒等于 1（= 不裁），
   // 否则 unpackRGBAToDepth(0) 会把每个像素判成被遮挡，整片特效应 alpha=0 而隐形。
@@ -165,7 +168,7 @@ export function createSkills({ scene, camera, getEnemies, radiusOf = 0.5, onHit 
       return material;
     },
   };
-  const combat = new Combat(getEnemies, radiusOf, onHit);
+  const combat = new Combat(getEnemies, radiusOf, onHit, world);
   const manager = new AbilityManager({
     scene, camera, environment, particles, lights, decals, fissures, bursts, shake, flash, combat,
   });

@@ -259,8 +259,35 @@ function makeSlashPool(scene, tex, n) {
   return pool;
 }
 
+// 碎块：InstancedMesh 池（不透明、走 layer 0，正常吃阴影与后期深度），重力 + 落地两次小弹跳后缩没
+function makeDebris(scene, cap) {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.08 });
+  const mesh = new THREE.InstancedMesh(geo, mat, cap);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  const st = {
+    mesh, cap, cursor: 0, alive: 0,
+    pos: new Float32Array(cap * 3), vel: new Float32Array(cap * 3),
+    rot: new Float32Array(cap * 3), spin: new Float32Array(cap * 3),
+    size: new Float32Array(cap), age: new Float32Array(cap), span: new Float32Array(cap),
+  };
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < cap; i++) {
+    st.age[i] = 1; st.span[i] = 1;                      // 全部标记为死亡（scale 0）
+    mesh.setMatrixAt(i, zero);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return st;
+}
+
 export function createVfx(scene, camera) {
   const rings = makeRingPool(scene, radialRing(), 10);
+  const debris = makeDebris(scene, 96);
+  const _dummy = new THREE.Object3D();
   const slashes = makeSlashPool(scene, slashTex(), 4);
   const dust = makeDust(scene, radialDot(), 120);
   const trail = new Trail(scene);
@@ -299,6 +326,39 @@ export function createVfx(scene, camera) {
     dust.geo.attributes.aSize.needsUpdate = true;
   }
 
+  const _c = new THREE.Color();
+  function spawnDebris(x, y, z, opts = {}) {
+    const n = opts.count ?? 12;
+    const size = opts.size ?? 0.22;
+    const spread = opts.spread ?? 2.0;
+    const up = opts.up ?? 3.2;
+    const radius = opts.radius ?? 0.5;
+    _c.set(opts.color ?? 0x39485b);
+    for (let i = 0; i < n; i++) {
+      const k = debris.cursor;
+      debris.cursor = (debris.cursor + 1) % debris.cap;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * radius;
+      debris.pos[k * 3] = x + Math.cos(a) * r;
+      debris.pos[k * 3 + 1] = y + (opts.ySpread ?? 0.5) * Math.random();
+      debris.pos[k * 3 + 2] = z + Math.sin(a) * r;
+      debris.vel[k * 3] = Math.cos(a) * spread * (0.3 + Math.random());
+      debris.vel[k * 3 + 1] = up * (0.4 + Math.random() * 0.9);
+      debris.vel[k * 3 + 2] = Math.sin(a) * spread * (0.3 + Math.random());
+      debris.rot[k * 3] = Math.random() * 6.283;
+      debris.rot[k * 3 + 1] = Math.random() * 6.283;
+      debris.rot[k * 3 + 2] = Math.random() * 6.283;
+      debris.spin[k * 3] = (Math.random() - 0.5) * 14;
+      debris.spin[k * 3 + 1] = (Math.random() - 0.5) * 14;
+      debris.spin[k * 3 + 2] = (Math.random() - 0.5) * 14;
+      debris.size[k] = size * (0.55 + Math.random() * 0.9);
+      debris.age[k] = 0;
+      debris.span[k] = (opts.life ?? 1.25) * (0.85 + Math.random() * 0.4);
+      debris.mesh.setColorAt(k, _c);
+    }
+    if (debris.mesh.instanceColor) debris.mesh.instanceColor.needsUpdate = true;
+  }
+
   return {
     /** 拾取：地面扩散环（groundY 处）+ 球心一团闪光 + 少量上飘尘 */
     pickup(x, y, z, groundY) {
@@ -326,6 +386,8 @@ export function createVfx(scene, camera) {
       e.size = 1;
       e.mesh.visible = true;
     },
+    /** 破坏碎块：从 (x,y,z) 炸开 count 块，重力落地两次小弹跳后缩没（池 96 块，不涨内存） */
+    debris: spawnDebris,
     /** 冲刺时脚步扬尘：每 0.07 s 一撮，向后外侧散开 */
     sprintDust(x, groundY, z) {
       puff(x, groundY + 0.02, z, 2, 0.35, 0.5, 0.55, 0.5);
@@ -376,6 +438,43 @@ export function createVfx(scene, camera) {
         dust.alive = alive;
         dust.geo.attributes.position.needsUpdate = true;
         dust.geo.attributes.aLife.needsUpdate = true;
+      }
+
+      {
+        let alive = 0;
+        for (let k = 0; k < debris.cap; k++) {
+          if (debris.age[k] >= debris.span[k]) continue;
+          debris.age[k] += dt;
+          const f = Math.min(1, debris.age[k] / debris.span[k]);
+          if (f >= 1) {
+            _dummy.position.set(0, -50, 0);
+            _dummy.scale.setScalar(0);
+          } else {
+            debris.vel[k * 3 + 1] -= 16.3 * dt;
+            debris.pos[k * 3] += debris.vel[k * 3] * dt;
+            debris.pos[k * 3 + 1] += debris.vel[k * 3 + 1] * dt;
+            debris.pos[k * 3 + 2] += debris.vel[k * 3 + 2] * dt;
+            if (debris.pos[k * 3 + 1] < 0.06) {         // 落地：竖直反弹衰减，水平摩掉
+              debris.pos[k * 3 + 1] = 0.06;
+              debris.vel[k * 3 + 1] *= -0.34;
+              debris.vel[k * 3] *= 0.55;
+              debris.vel[k * 3 + 2] *= 0.55;
+              debris.spin[k * 3] *= 0.5; debris.spin[k * 3 + 2] *= 0.5;
+            }
+            debris.rot[k * 3] += debris.spin[k * 3] * dt;
+            debris.rot[k * 3 + 1] += debris.spin[k * 3 + 1] * dt;
+            debris.rot[k * 3 + 2] += debris.spin[k * 3 + 2] * dt;
+            const shrink = f > 0.78 ? 1 - (f - 0.78) / 0.22 : 1;
+            _dummy.position.set(debris.pos[k * 3], debris.pos[k * 3 + 1], debris.pos[k * 3 + 2]);
+            _dummy.rotation.set(debris.rot[k * 3], debris.rot[k * 3 + 1], debris.rot[k * 3 + 2]);
+            _dummy.scale.setScalar(Math.max(0, debris.size[k] * shrink));
+            alive++;
+          }
+          _dummy.updateMatrix();
+          debris.mesh.setMatrixAt(k, _dummy.matrix);
+        }
+        debris.mesh.instanceMatrix.needsUpdate = true;
+        debris.alive = alive;
       }
 
       trail.build(camera, trailOpacity);

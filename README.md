@@ -138,8 +138,26 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 - **道具不涨内存**：拾取过的道具进 `world` 的复用池（`free`），下次 `spawnPickup()` 直接换材质/坐标复用同一个 mesh——无限波次跑一小时也只有 3 组 mesh、11 个 draw 以内。
 - **回调**：经验道具只加经验（`addXp()`），**不顺带触发击杀回血**；回血道具只回血，不推进等级——两条路径分开，免得「喝血瓶升了级」这种手感。
 - **代码**：`web-preview/src/world.js`（关卡、碰撞、拾取、`stepVertical` 竖直积分）、`web-preview/src/main.js`（第三人称控制、动画状态机、重力）。
-- **测试**：`cd web-preview && node test/world.mjs && node test/physics.mjs` —— 撞墙停在墙前、台面高度、两种道具的投放/类型回传/拾取去重/复用池/重置、跳跃顶点/滞空、走空掉落，17 + 5 项全通过。
+- **测试**：`cd web-preview && node test/world.mjs && node test/physics.mjs` —— 撞墙停在墙前、台面高度、两种道具的投放/类型回传/拾取去重/复用池/重置、跳跃顶点/滞空、走空掉落，17 + 5 项全通过；可破坏道具另见 `test/destruct.mjs`（22 项）。
 - **调试参数**：`?pos=x,z` 指定落点、`?dist=`/`?pitch=`/`?yaw=`/`?fov=` 定视角、`?nolock=1` 关指针锁定（无头截图用）、`?jump=1&jd=<ms>` 自动起跳。
+
+### 地图与破坏（可破坏道具）
+
+场地原来是纯静态的：11 个不可破坏的箱体和台面，打不烂也推不动。现在在竞技场里摆了 **9 个可破坏道具**，打碎后连碰撞体一起消失，人和僵尸都能从缺口穿过去——因为敌人和玩家走的是同一套 `resolve` / `groundAt`，摘掉 AABB 就够了，不需要任何导航数据。
+
+| 道具 | 尺寸 | 血量 | 打碎后 | 数量 |
+| --- | --- | --- | --- | --- |
+| 木箱 | 1.15 × 1.15 × 1.15 m（可站、可挡） | 60 | 18 块碎木 + 0.4 s 落地烟 | 5 |
+| 爆炸桶 | 0.90 × 1.10 m 圆柱 | 24 | 14 块锈铁 + **3.6 m 半径 45 伤爆炸** | 4 |
+
+- **谁能打碎**：玩家挥击（身前 1.05 m 圆，`ATTACK.dmg`）、任何直线/球状技能（沿射线按半径插值判定，每个道具每次施法只结算一次，tick 技能按 tick 重复）、以及别的桶炸过来（连锁伤害 80，半径 ×0.85）。
+- **爆炸越近越疼**：`45 × (0.6 + 0.4 × (1 − d/r))`，贴脸 45、边缘 27，够炸死第 1 波僵尸（30 HP）；第 3 波以后炸不死满血怪，所以它不会替玩家一路清场。爆炸同时给镜头抖动、屏闪、橙色碎块，并**连锁引爆 3.6 m 内的其它桶**。
+- **碎块是复用的**：`vfx.debris` 是一个 96 实例的 `InstancedMesh`，`spawnDebris()` 只改实例矩阵与颜色（重力 16.3、落地反弹 0.34、末 22% 寿命缩没），跑一小时也不会新增 draw call。
+- **摆位的坑**：箱子最初放在 `(6.6, 0.2)`，正好挡住 `test/world.mjs` 里「沿 +x 走到边界墙 x=9.15」那条直线（实际停在 5.47）→ 挪到 `(6.6, 2.4)` 后 17 项全过。给场地加障碍一定要重跑 world 测试。
+- **代码**：`web-preview/src/world.js`（`PROP` 表、`addProp` / `hitProp` / `killProp`、`damageAt` / `damageLine`、导出 `props`）、`web-preview/src/vfx.js`（`makeDebris` / `spawnDebris`）、`web-preview/src/main.js`（`handleWorldHits` / `updateBooms` / `BOOM = { dmg: 45, chain: 0.85, shake: 0.55, flash: 0.85 }`）。
+- **测试**：`node test/destruct.mjs` 22 项全 PASS——9 个道具的构成与血量、箱顶参与 `groundAt`（y=0 不算地、站上去算地）、半伤不碎、打碎后从 `props` 与 `colliders` 一起摘除（不再推人、不再提供台面）、桶半伤不爆炸、打爆回报 3.6 m 半径、平台吃 500 伤 0 命中、`damageLine` 沿轴只结算一次（60−25=35）且偏离 0.9 m 的细线打不到、森林地图没有这套道具。
+- **调试参数**：`?noprops=1` 不放道具（拍修前对照）、`?boom=x,z` 开局直接引爆该点、`&boomhold=<秒>` 定格在爆炸后那一刻、`?who=1` 让 HUD 追加 `· 箱 5 桶 4`。
+- **证据图**：`_shots/skills/CMP_map.png`（同机位三格：无道具 / 5 箱 4 桶 / 打爆桶的瞬间）。
 
 ### 事件特效
 

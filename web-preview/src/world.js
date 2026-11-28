@@ -39,6 +39,99 @@ export function createWorld(scene, opts = {}) {
     return m;
   }
 
+  // ---- 可破坏道具：木箱（掩体 / 挡路）+ 爆炸桶（打爆波及周围） ----
+  // 和 block() 产出同样的 AABB 碰撞体，只是多带 hp / kind / boom，break 时从 colliders 里摘掉，
+  // 僵尸的 resolve/groundAt 立刻就能从缺口穿过去（不需要额外的导航数据）。
+  const PROP = {
+    crate: { w: 1.15, h: 1.15, d: 1.15, hp: 60, boom: 0, color: 0x4d6357 },
+    barrel: { w: 0.90, h: 1.10, d: 0.90, hp: 24, boom: 3.6, color: 0xb4552f },
+  };
+  const props = [];
+  const propMat = {};
+  function addProp(kind, x, z, y = 0) {
+    const cfg = PROP[kind];
+    if (!propMat[kind]) {
+      propMat[kind] = new THREE.MeshStandardMaterial({
+        color: cfg.color, roughness: kind === 'barrel' ? 0.58 : 0.88, metalness: kind === 'barrel' ? 0.36 : 0.06,
+      });
+    }
+    let mesh;
+    if (kind === 'barrel') {
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(cfg.w / 2, cfg.w / 2, cfg.h, 14, 1), propMat[kind]);
+      for (const t of [0.28, 0.72]) {                    // 两道深色箍，一眼能认出是桶
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(cfg.w / 2 + 0.02, cfg.w / 2 + 0.02, 0.08, 14, 1), wallMat);
+        band.position.y = (t - 0.5) * cfg.h;
+        mesh.add(band);
+      }
+    } else {
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d), propMat[kind]);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMat);
+      mesh.add(e);
+    }
+    mesh.position.set(x, y + cfg.h / 2, z);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    group.add(mesh);
+    const box = {
+      minx: x - cfg.w / 2, maxx: x + cfg.w / 2, minz: z - cfg.d / 2, maxz: z + cfg.d / 2, top: y + cfg.h,
+      kind, hp: cfg.hp, hpMax: cfg.hp, boom: cfg.boom, color: cfg.color, mesh,
+    };
+    colliders.push(box);
+    props.push(box);
+    return box;
+  }
+
+  function killProp(b) {
+    if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+    b.mesh.geometry.dispose();
+    const ci = colliders.indexOf(b); if (ci >= 0) colliders.splice(ci, 1);
+    const pi = props.indexOf(b); if (pi >= 0) props.splice(pi, 1);
+  }
+
+  /** 圆范围伤害道具；返回每个被打到的道具 { kind, x, z, top, w, h, d, color, boom, broke }。 */
+  function damageAt(x, z, radius, dmg) {
+    const out = [];
+    if (!(dmg > 0)) return out;
+    for (let i = props.length - 1; i >= 0; i--) {
+      const b = props[i];
+      const cx = Math.max(b.minx, Math.min(x, b.maxx));
+      const cz = Math.max(b.minz, Math.min(z, b.maxz));
+      if (Math.hypot(x - cx, z - cz) > radius) continue;
+      out.push(hitProp(b, dmg));
+    }
+    return out;
+  }
+
+  /** 线段范围伤害：半径沿 t 从 r0 插值到 r1，同一个道具只结算一次（技能是线状时用）。 */
+  function damageLine(ax, az, bx, bz, r0, r1, dmg) {
+    const out = [];
+    if (!(dmg > 0)) return out;
+    const abx = bx - ax, abz = bz - az;
+    const len2 = abx * abx + abz * abz || 1;
+    for (let i = props.length - 1; i >= 0; i--) {
+      const b = props[i];
+      const cx = (b.minx + b.maxx) / 2, cz = (b.minz + b.maxz) / 2;
+      const t = Math.max(0, Math.min(1, ((cx - ax) * abx + (cz - az) * abz) / len2));
+      const px = ax + abx * t, pz = az + abz * t;
+      const edgeX = Math.max(b.minx, Math.min(px, b.maxx));
+      const edgeZ = Math.max(b.minz, Math.min(pz, b.maxz));
+      if (Math.hypot(px - edgeX, pz - edgeZ) > r0 + (r1 - r0) * t) continue;
+      out.push(hitProp(b, dmg));
+    }
+    return out;
+  }
+
+  function hitProp(b, dmg) {
+    b.hp -= dmg;
+    const broke = b.hp <= 0;
+    const info = {
+      kind: b.kind, broke, boom: broke ? b.boom : 0,
+      x: (b.minx + b.maxx) / 2, z: (b.minz + b.maxz) / 2, top: b.top,
+      w: b.maxx - b.minx, h: b.top, d: b.maxz - b.minz, color: b.color,
+    };
+    if (broke) killProp(b);
+    return info;
+  }
+
   // 边界墙（20x20 的场子）
   const R = 10, T = 0.6, H = 3;
   if (useArena) {
@@ -60,6 +153,19 @@ export function createWorld(scene, opts = {}) {
   block(-1.4, 3.0, 1.2, 0.5, 1.2);
   block(-2.8, 3.0, 1.4, 1.05, 1.4);
   block(6.4, -4.4, 1.4, 0.7, 1.4);
+
+  // 可破坏道具摆位（避开平台与出怪点）：5 个木箱当掩体，4 个爆炸桶当「诱饵」
+  if (!opts.noProps) {
+  addProp('crate', 2.4, -1.8);
+  addProp('crate', -2.6, -2.0);
+  addProp('crate', 0.4, -7.6);
+  addProp('crate', -6.6, 1.0);
+  addProp('crate', 6.6, 2.4);
+  addProp('barrel', 1.9, 2.2);
+  addProp('barrel', -4.0, -1.6);
+  addProp('barrel', -1.2, -2.6);
+  addProp('barrel', 4.9, -2.6);
+  }
   }
 
   // 地面道具：回血（绿）与经验（紫），不再预摆固定位置，由 main.js 的 spawner 随机投放。
@@ -130,6 +236,10 @@ export function createWorld(scene, opts = {}) {
       return n;
     },
     addBoxes(list) { for (const b of list) colliders.push(b); },
+    /** 还立着的可破坏道具（只读用；hit / break 都由 damageAt / damageLine 负责） */
+    props,
+    damageAt,
+    damageLine,
     /** 当前位置可站立的最高面（低于脚上方 0.4 m 的顶面才算） */
     groundAt(x, z, y) {
       let best = 0;

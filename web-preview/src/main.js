@@ -68,7 +68,7 @@ const ground = new THREE.Mesh(
 ground.receiveShadow = true;
 scene.add(ground);
 
-const world = createWorld(scene, { arena: !useForest });
+const world = createWorld(scene, { arena: !useForest, noProps: params.has('noprops') });   // ?noprops=1：不放木箱/爆炸桶（拍修前对照）
 
 const grid = new THREE.GridHelper(60, 60, 0x3d4657, 0x22262e);
 grid.material.transparent = true;
@@ -161,6 +161,9 @@ const CROUCH_RATE = 1.5;   // Crouching.fbx 99 帧 @24fps，1.5× 下蹲约 2.7 
 const JUMP_RATE = 1.15;   // 片段滞空 0.75 s / 物理滞空 0.663 s → 1.13~1.15，起跳与落地帧才对得上   // 跳跃原长 1.875 s，加快到 ~1.39 s
 let jumpT = 0;            // 剩余跳跃时间，>0 时压住行走状态机
 let skillDemo = params.get('skill');   // ?skill=ice|thunder 自动放一次技能，截图用
+// ?boom=x,z：开局直接引爆该点的木箱/爆炸桶（截图证据用）；&boomhold=<秒> 定格在爆炸后那一刻
+let boomDemo = params.has('boom') ? params.get('boom').split(',').map(Number) : null;
+let boomFrozen = false;
 let fxDemo = params.get('fx');     // ?fx=land|pickup 循环触发特效；配合 &fxhold=<秒> 定格在该相位
 let fxNext = 0;
 let fxFrozen = false;
@@ -475,6 +478,10 @@ const skills = createSkills({
     audio.play(impactSound(element), sp);
     if (killed) { audio.play('die', sp); gainXp(1); }
   },
+  world: {   // 同一发技能也砸场景：wood 箱 / 爆炸桶
+    sphere: (x, z, r, dmg) => handleWorldHits(world.damageAt(x, z, r, dmg)),
+    line: (ax, az, bx, bz, r0, r1, dmg) => handleWorldHits(world.damageLine(ax, az, bx, bz, r0, r1, dmg)),
+  },
 });
 skills.resize(window.innerWidth, window.innerHeight);
 let skillFrozen = false;
@@ -613,6 +620,59 @@ function attackHit() {
     if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); gainXp(1); }
   }
   if (hits) audio.play('hit');
+
+  // 挥击也砸得到身前的木箱/爆炸桶（判定圆心在身前 1 m，半径 1.05）
+  handleWorldHits(world.damageAt(model.position.x + fx * 1.0, model.position.z + fz * 1.0, 1.05, ATTACK.dmg));
+}
+
+// ---- 场景破坏结算：木箱吃伤害、爆炸桶炸开波及僵尸并连锁其他桶 ----
+const boomQueue = [];                    // { t, x, z, r, dmg }
+const BOOM = { dmg: 45, chain: 0.85, shake: 0.55, flash: 0.85 };
+
+function handleWorldHits(list) {
+  if (!list || !list.length) return;
+  for (const h of list) {
+    const sp = spatial(h.x, h.z);
+    if (!h.broke) {
+      vfx.landing(h.x, 0, h.z, 0.4);
+      audio.play('hit', sp);
+      continue;
+    }
+    const barrel = h.kind === 'barrel';
+    vfx.debris(h.x, Math.max(0.35, h.top * 0.55), h.z, {
+      count: barrel ? 14 : 18, color: barrel ? 0x8a4a2a : h.color,
+      size: barrel ? 0.17 : 0.24, spread: barrel ? 3.4 : 2.4, radius: h.w * 0.55,
+    });
+    vfx.landing(h.x, 0, h.z, 0.85);
+    audio.play(barrel ? 'impact_phoenix' : 'hit', sp);
+    if (h.boom) boomQueue.push({ t: 0.06, x: h.x, z: h.z, r: h.boom, dmg: BOOM.dmg });
+  }
+}
+
+function updateBooms(dt) {
+  for (let i = boomQueue.length - 1; i >= 0; i--) {
+    const b = boomQueue[i];
+    b.t -= dt;
+    if (b.t > 0) continue;
+    boomQueue.splice(i, 1);
+    const sp = spatial(b.x, b.z);
+    vfx.debris(b.x, 0.5, b.z, { count: 22, color: 0xffb066, size: 0.15, spread: 4.6, up: 5.2, life: 0.9 });
+    vfx.landing(b.x, 0, b.z, 1.5);
+    audio.play('impact_phoenix', sp);
+    skills.shake.add(BOOM.shake, 2.2, 16);
+    skills.flash.trigger(new THREE.Color(0xffb066), BOOM.flash, 0.02);
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.root.position.x - b.x, dz = e.root.position.z - b.z;
+      const d = Math.hypot(dx, dz);
+      if (d > b.r + (e.stats?.radius ?? ENEMY.radius)) continue;
+      const k = Math.max(0, 1 - d / b.r);
+      const killed = e.hurt(b.dmg * (0.6 + 0.4 * k), { x: dx / (d || 1), z: dz / (d || 1) });
+      vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.6);
+      if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); gainXp(1); }
+    }
+    handleWorldHits(world.damageAt(b.x, b.z, b.r * BOOM.chain, 80));   // 连锁：够把 24 hp 的桶打爆
+  }
 }
 
 function hurtPlayer(dmg) {
@@ -727,7 +787,7 @@ function resetGame() {
   enemies.length = 0;
   spawnWave();
   if (model) { model.position.set(0, 0, 0); modelYaw = 0; }
-  for (let i = 0; i < 3; i++) spawnPickupAt();   // 开局先在地上放三个，不用等刷新
+  for (let i = 0; i < 2; i++) spawnPickupAt();   // 开局先在地上放两个，不用等刷新
 }
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') resetGame();
@@ -932,7 +992,7 @@ function update(dt) {
     if (gameEl) {
       const alive = enemies.filter((e) => e.alive).length;
       const head = downT > 0 ? '被击倒 · 重生中' : `HP ${Math.round(hp)} / ${hpMax}`;
-      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp}${params.has('who') ? ' · 地上 ' + world.active() + ' 个' : ''} · ${playTime.toFixed(1)} s`;
+      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp}${params.has('who') ? ' · 地上 ' + world.active() + ' 个 · 箱 ' + world.props.filter((p) => p.kind === 'crate').length + ' 桶 ' + world.props.filter((p) => p.kind === 'barrel').length : ''} · ${playTime.toFixed(1)} s`;
     }
     rig.target.lerp(
       new THREE.Vector3(model.position.x, model.position.y + (crouched ? 1.05 : 1.45), model.position.z),
@@ -1000,7 +1060,17 @@ function update(dt) {
     if (hold !== null) { for (let i = 0, n = Math.round(hold * 60); i < n; i++) skills.update(1 / 60); skillFrozen = true; }
     skillDemo = null;
   }
+  if (boomDemo && model) {
+    handleWorldHits(world.damageAt(boomDemo[0], boomDemo[1], 1.1, 999));
+    const hold = params.has('boomhold') ? parseFloat(params.get('boomhold')) : null;
+    if (hold !== null) {
+      for (let i = 0, n = Math.round(hold * 60); i < n; i++) { updateBooms(1 / 60); vfx.update(1 / 60); }
+      boomFrozen = true;
+    }
+    boomDemo = null;
+  }
   skills.update(skillFrozen ? 0 : dt);
+  if (!skillFrozen && !boomFrozen) updateBooms(dt);
   key.position.set(model ? model.position.x + 5.5 : 5.5, 9, model ? model.position.z + 4.5 : 4.5);
   ground.position.set(model ? model.position.x : 0, 0, model ? model.position.z : 0);
   grid.position.x = ground.position.x;
