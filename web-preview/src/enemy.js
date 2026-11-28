@@ -44,8 +44,8 @@ export const ENEMY = {
   runSpeed: 3.0,
   sight: 15,
   reach: 1.9,        // 攻击判定距离（米）
-  dmg: 12,
-  attackCD: 1.6,
+  dmg: 9,         // 与 BALANCE 配套：玩家 100 血，单只僵尸 9 伤/1.5 s
+  attackCD: 1.5,
   attackRate: 2.0,   // 攻击片段 2.62 s 太长，2× 播到 1.31 s
   radius: 0.45,
 };
@@ -217,7 +217,7 @@ export class Enemy {
       this.actions[k] = a;
     }
     this.cur = null;
-    this.hpMax = ENEMY.hp * (opts.hpScale || 1);   // 无限波次：越往后越肉
+    this.hpMax = opts.hp ?? ENEMY.hp * (opts.hpScale || 1);   // opts.hp 由 BALANCE 按波次算（无限波次：越往后越肉）
     this.hp = this.hpMax;
     this.state = 'idle';
     this.gait = 'walk';

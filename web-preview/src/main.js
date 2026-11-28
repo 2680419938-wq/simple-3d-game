@@ -8,7 +8,7 @@ import { addAtmo } from './atmo.js';
 import { createPostFX } from './postfx.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
-import { Progression, SKILL_META, POOL, RANGE, cardText } from './progression.js';
+import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
 import { loadEnemyAssets, Enemy, ENEMY } from './enemy.js';
@@ -357,7 +357,7 @@ function startJump() {
 
 // ---- 战斗：玩家挥击 + 僵尸（动作是 public/models/zombie 下的 Mixamo FBX，占位体格）----
 // startup = 挥爪真正伸出去那一刻（源片 F24，裁剪后 0.58 s ÷ 1.45 倍速）
-const ATTACK = { startup: 0.19, active: 0.16, recovery: 0.26, reach: 1.9, dot: 0.35, dmg: 20, cd: 0.30, lunge: 2.2 };
+const ATTACK = { startup: 0.19, active: 0.16, recovery: 0.26, reach: 1.9, dot: 0.35, dmg: 26, cd: 0.30, lunge: 2.2 };
 const ATK_RATE = 1.10;
 let ATK_TOTAL = ATTACK.startup + ATTACK.active + ATTACK.recovery;
 const HURT_RATE = 1.9;
@@ -416,14 +416,19 @@ function closeCards() {
 
 function gainXp(kills = 1) {
   if (kills <= 0) return;
+  hp = Math.min(hpMax, hp + BALANCE.killHeal * kills);   // 击杀回血：唯一的回复手段
   const ups = prog.addKill(kills);
-  if (ups > 0) { audio.play('levelup'); cardQueue += ups; if (!cardOpen) openCards(); }
+  if (ups > 0) {
+    hp = Math.min(hpMax, hp + ups * BALANCE.levelHeal * hpMax);
+    audio.play('levelup'); cardQueue += ups; if (!cardOpen) openCards();
+  }
 }
 
 /** L 键：直接升一级并弹卡；K 键：免费解锁下一个技能（试玩用，不计击杀）。 */
 function levelUpByKey() {
   audio.play('levelup');
   cardQueue += prog.grantLevel();
+  hp = Math.min(hpMax, hp + BALANCE.levelHeal * hpMax);
   if (!cardOpen) openCards();
 }
 
@@ -518,8 +523,10 @@ function castSkill(element, force = false) {
   if (!force && (!grounded || crouched || downT > 0 || hurtAnimT > 0)) return null;
   const dir = new THREE.Vector3(Math.sin(modelYaw), 0, Math.cos(modelYaw));
   const dist = params.has('reach') ? parseFloat(params.get('reach')) : (RANGE[element] ?? 12);
+  skills.setBaseDamage(BALANCE.damage);
   skills.setDamageMul(element, prog.damageMul(element));
-  const a = skills.cast(element, model.position, dir, dist, prog.cooldownMul(element));
+  const cd = (BALANCE.cooldown[element] ?? 2) * prog.cooldownMul(element);
+  const a = skills.cast(element, model.position, dir, dist, cd);
   if (a) { audio.play(castSound(element)); dbg('cast ' + element + ' ' + dist + 'm'); }
   return a;
 }
@@ -533,10 +540,10 @@ function castSlot(i, force = false) {
 function spawnWave() {
   if (!enemyAssets) return;
   const n = params.has('foes') ? parseInt(params.get('foes'), 10) : Math.min(2 + wave, 8);   // ?foes=1 截图只摆一只
-  const hpScale = 1 + 0.22 * (wave - 1);                  // 每波血量 +22%
+  const hpWave = BALANCE.hpBase * Math.pow(BALANCE.hpGrowth, wave - 1);   // 第 1 波 44，每波 ×1.13
   for (let i = 0; i < n; i++) {
     const [sx, sz] = SPAWNS[(wave * 2 + i) % SPAWNS.length];
-    const e = new Enemy(enemyAssets, { x: sx, y: world.groundAt(sx, sz, 3), z: sz, hpScale });
+    const e = new Enemy(enemyAssets, { x: sx, y: world.groundAt(sx, sz, 3), z: sz, hp: hpWave });
     scene.add(e.root);
     enemies.push(e);
   }

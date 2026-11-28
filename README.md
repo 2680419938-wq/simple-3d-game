@@ -206,7 +206,7 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 技能视觉来自 [ThreeJSVFX-Demo](https://github.com/mohamedachrefelouafi)（MIT，见「许可与署名」）：33 个文件整块复制到 `web-preview/src/fx/`，并保持 demo 的相对目录层级，所以 import 路径一行都不用改。只搬了管线需要的部分（`abilities/` 10 个技能 + `materials/` 10 个材质 + `particles/` + `effects/` + `core/` + `gameplay/abilityProfiles.js`），demo 的 App / 编辑器 / 世界没有搬。
 
-- **接线**：`web-preview/src/skills.js` 装配 demo 每个技能都要的共享服务（`ParticleEngine / LightPool / DecalSystem / FissureSystem / BurstSystem / CameraShake / ScreenFlash`），适配层 `Combat` 照抄 demo 的 `beginCast / onAbilityImpact / updateAbility / endCast` 语义，只把命中查询从 demo 的 EnemyManager 换成我们的僵尸数组（`_sphere` 与「点到线段距离 + 半径按 t 插值」的 `_line`），扣血走 `enemy.hurt()`。伤害取自 `fx/gameplay/abilityProfiles.js`：冰枪 80 / 雷枪 75，都是线形命中。
+- **接线**：`web-preview/src/skills.js` 装配 demo 每个技能都要的共享服务（`ParticleEngine / LightPool / DecalSystem / FissureSystem / BurstSystem / CameraShake / ScreenFlash`），适配层 `Combat` 照抄 demo 的 `beginCast / onAbilityImpact / updateAbility / endCast` 语义，只把命中查询从 demo 的 EnemyManager 换成我们的僵尸数组（`_sphere` 与「点到线段距离 + 半径按 t 插值」的 `_line`），扣血走 `enemy.hurt()`。伤害数值不再用 demo 自带的那张表，改由 `progression.js` 的 `BALANCE.damage` 覆盖（见「数值平衡」），`abilityProfiles.js` 只剩命中形状（线形/范围、半径、tick 间隔）还在用。
 - **四个必须踩的坑**（缺一个效果就不出现）：
   1. `environment.registerShadowCasterWithPatch()` **不能是空实现**。demo 的 Environment 里它只做一件事——把补丁串到材质的 `onBeforeCompile` 上。我们一开始传了 no-op，结果 `createIceMaterial` 的整段补丁（体色、裂纹、边缘辉光、透明）全被丢掉，晶体渲染成不透明白塑料。现在按 demo 的 `patchOnBeforeCompile` 链式挂载，并给每个材质一个唯一的 `customProgramCacheKey`（three 默认用 `onBeforeCompile.toString()` 当键，两个闭包源码相同就会被合并成同一个程序）。
   2. 特效挂在 `LAYER.VFX`(1) 上，而 `camera.layers.enable(1)` 原来只写在 `useForest` 分支里 → 竞技场里闪电、粒子、地面贴花全部隐形。现在在 `main.js:31` 无条件打开。
@@ -223,11 +223,38 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 - **等级**：升到下一级要 `needFor(level) = 6 + 2 × level` 个击杀（1 → 2 级 8 个），余量保留。**试玩按键**：`L` 直接升一级并弹卡、`K` 免费解锁下一个技能（不计击杀，随时可用）。升级时整个世界暂停（`update()` 直接 return），抽 3 张卡，按 `1 / 2 / 3` 或点鼠标选一张；一次多杀连升多级会排队，选完一张接着弹下一张。
 - **技能槽**：4 个，**起手一个技能都没有**（只有近战），第一次升级从十个技能里随机抽三个让玩家自己选。`1–4` 对应槽位，HUD 尾部按槽位显示 `[1] 电笼 就绪 · [2] 冰川冠 0.1s · [3] 空`，不用记哪个键对哪个技能；屏幕底部有常驻按键条（`index.html` 的 `#keys`）。
-- **卡池（分两段，见 `rollCards`）**：**还有空槽时，三张卡全是解锁**（从没拥有的技能里随机抽三个，所以第一次升级就是十选三）；**四槽满了以后，三张卡全是强化**——单体伤害 +25% / 单体冷却 ×0.85 / 全体伤害 +12% / 全体冷却 ×0.90，且**保证至少一张伤害卡**（避免连续抽到只有冷却的牌）。冷却乘子有下限 `CARD.minCooldown = 0.35`。
-- **乘子怎么生效**：伤害乘子在 `cast()` 那一刻写进 `combat.dmgMul[element]`（`skills.js`），所以已经在飞的技能不会被之后的卡强化；冷却乘子直接乘在 `settings[element].cooldown` 上。
-- **无限波次**：`spawnWave()` 每波 `min(2 + wave, 8)` 只、血量 `× (1 + 0.22 × (wave - 1))`（`enemy.js` 构造参数 `hpScale`），清场 2.2 s 后刷下一波——原来「最多 3 波」的上限已去掉。按 R 重开会连成长一起重置。
-- **测试**：`node test/progression.mjs` 26 项全 PASS（十池齐全且每个都有名称/说明/距离、起手零技能、第一次抽卡三张全是解锁且来自池内、抽卡真的随机而不是固定前三个、有空槽只出解锁、满槽只出强化且必有伤害且只含已拥有元素、乘子叠加与下限、卡面文案、`reset` 清空）；`node test/audio.mjs` 13 项（十个元素都有 cast/impact 音效）；原有 world 11 / physics 5 / enemy 24 / enemyglb 18 不变。
-- **还没做的**：数值平衡（现在僵尸 30 HP、冰枪 80 伤，一张卡就秒）、更多卡种（范围 / 暴击 / 吸血 / 移速）、死亡结算（现在 HP 归零只是原地重生 1.4 s）。
+- **卡池（分两段，见 `rollCards`）**：**还有空槽时，三张卡全是解锁**（从没拥有的技能里随机抽三个，所以第一次升级就是十选三）；**四槽满了以后，三张卡全是强化**——单体伤害 +25% / 单体冷却 ×0.85 / 全体伤害 +12% / 全体冷却 ×0.90，且**保证至少一张伤害卡**（避免连续抽到只有冷却的牌）。冷却乘子有下限 `CARD.minCooldown = 0.55`（最狠也只压到 55%，防止后期无 CD 连发）。
+- **乘子怎么生效**：伤害乘子在 `cast()` 那一刻写进 `combat.dmgMul[element]`（`skills.js`），所以已经在飞的技能不会被之后的卡强化；冷却乘子乘在 `BALANCE.cooldown[element]` 上，算出绝对秒数再交给 `skills.cast()` 的第 5 个参数（`cast` 不再读 demo settings 里的 0.4–2.4 s）。
+- **无限波次**：`spawnWave()` 每波 `min(2 + wave, 8)` 只、血量按 `BALANCE.hpBase × hpGrowth^(wave-1)` 算（第 1 波 44，每波 ×1.13，第 5 波 72、第 9 波 117），清场 2.2 s 后刷下一波——原来「最多 3 波」的上限已去掉。按 R 重开会连成长一起重置。
+- **测试**：`node test/progression.mjs` 26 项全 PASS（十池齐全且每个都有名称/说明/距离、起手零技能、第一次抽卡三张全是解锁且来自池内、抽卡真的随机而不是固定前三个、有空槽只出解锁、满槽只出强化且必有伤害且只含已拥有元素、乘子叠加与下限、卡面文案、`reset` 清空）；`node test/audio.mjs` 13 项（十个元素都有 cast/impact 音效）；`node test/balance.mjs` 16 项（见「数值平衡」）；原有 world 11 / physics 5 / enemy 24 / enemyglb 18 不变。
+- **还没做的**：更多卡种（范围 / 暴击 / 吸血 / 移速）、死亡结算（现在 HP 归零只是原地重生 1.4 s，没有代价）。
+
+### 数值平衡（已做）
+
+第一版能打但没难度曲线，诊断出三个问题：**技能一发必杀**（僵尸 30 HP，最轻的冰枪 80 伤，血量按 ×1.22 涨到第 9 波才追平 80）、**冷却无下限**（冷却用的是 demo settings 的 0.4–2.4 s，升级卡还能把它乘到 35%）、**玩家没有回复手段**（只有死亡重生满血，8 只僵尸贴脸 60 DPS，1.7 s 就倒，而死亡本身零代价）。
+
+改法是把所有可调数字收进一处：`web-preview/src/progression.js` 的 `BALANCE`。改这一张表就能重做整条曲线，`test/balance.mjs` 在越界时会报错。
+
+| 技能 | 单发总伤 | 冷却 | 施法 DPS | 命中形 |
+|---|---|---|---|---|
+| 冰枪 ice | 60 | 1.6 s | 37.5 | 直线 |
+| 雷枪 thunder | 58 | 1.8 s | 32.2 | 直线 |
+| 光柱 beam | 9 × 10 tick = 90 | 2.6 s | 34.6 | 直线 |
+| 凤凰 phoenix | 90 | 3.0 s | 30.0 | 范围 |
+| 虚空 void | 70 | 2.4 s | 29.2 | 直线 |
+| 奇点 singularity | 14 × 7 tick = 98 | 3.2 s | 30.6 | 范围 |
+| 世界树 worldtree | 85 | 3.0 s | 28.3 | 范围 |
+| 电笼 snare | 14 × 7 tick = 98 | 2.8 s | 35.0 | 范围 |
+| 冰川冠 glacier | 95 | 2.4 s | 39.6 | 范围 |
+| 陨石 meteor | 120 | 3.6 s | 33.3 | 范围 |
+
+- **僵尸血量**：`hpBase 44 × hpGrowth 1.13^(wave-1)` → 第 1 波 44（冰枪一发带走，新手期手感是「打中就死」）、第 2 波 50、第 5 波 72（冰枪打不死了，必须靠卡）、第 9 波 117、第 15 波 244。原来的 `hpScale = 1 + 0.22 × (wave - 1)` 线性增长换掉了。
+- **技能之间不许一枝独秀**：十技能的施法 DPS 全部落在 26–42，最强/最弱 ≤ 1.6×；单发最重的是陨石（120），冷却最长的也是它（3.6 s）。冷却带 1.3–4 s，乘上 `CARD.minCooldown = 0.55` 之后最狠也只到 0.88 s，不会连发到失去节奏。
+- **玩家**：血量 100；近战挥击 20 → **26** 伤（`main.js` 的 `ATTACK.dmg`）；**击杀回 2 血**、**每升一级回 20% 最大生命**（`BALANCE.killHeal / levelHeal`，都接在 `gainXp()` 里，两处击杀点都走这条路）——这是唯一的回复手段，量级是「清一波回七八点」，够续命不够无敌。
+- **僵尸**：单次咬 12 → **9** 伤、攻击间隔 1.6 → **1.5 s**（`enemy.js` 的 `ENEMY.dmg / attackCD`）。三只贴脸 ≈ 18 DPS，满血能站 5.5 s，够放两三个技能再撤；8 只围住仍然必死，后期压力交给技能与冷却。
+- **为什么伤害表放在 `progression.js` 而不是 `abilityProfiles.js`**：后者是 demo 的原始文件，`damage` 与命中形状混在一起；`skills.js` 现在只从它取形状/半径/tick 间隔，伤害走 `setBaseDamage(BALANCE.damage)` 覆盖（`_apply` 里 `this.baseDmg?.[element] ?? profile.damage`）。这样改数值不碰移植进来的 demo 代码，将来 demo 更新也能整块替换。
+- **测试**：`node test/balance.mjs` 16 项——十技能数值齐全、第 1 波任何直线技能一发必杀、第 1 波任何 tick 技能单次施法内打死、第 5 波冰枪一发打不死、血量单调增长、单发落在 55–130、DPS 落在 26–42、极差 ≤ 1.6×、陨石单发最重、冷却 1.3–4 s、满级冷却 ≥ 0.7 s、击杀回血 ≤ 4、升级回血 ≤ 30% 最大生命、近战 20–35、僵尸 7–12 伤 / 1.2–2 s、三只僵尸杀满血玩家要 > 3 s；跑完顺带打印上表与血量表。`ENEMY` / `ATTACK` 在 import three 的模块里，node 侧用源码正则断言（改错就红）。
+- **实战验证**：`?scene=arena&unlock=1&foes=1&foe=0.5,5&skill=ice&skillhold=1.2&still=1&sun=40&yaw=1.57&pitch=0.18&dist=6&nolock=1` —— 第 1 波的单只僵尸被一发冰枪清掉，HUD 读 `僵尸 0 活`。证据图 `_shots/skills/bal_wave1.png`。
 
 ### 视角与操控（已优化）
 

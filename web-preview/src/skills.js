@@ -40,6 +40,7 @@ class Combat {
     this.nextCastId = 1;
     this.damageScale = 1;
     this.dmgMul = {};      // element -> 该次施放吃的伤害乘子（升级卡）
+    this.baseDmg = null;   // element -> 单发基础伤害（BALANCE.damage），null = 用 demo 自带的 profile.damage
   }
 
   beginCast(ability) {
@@ -87,7 +88,8 @@ class Combat {
         this._radius(ability, profile, 'startRadius', 'startRadiusKey', 0.5),
         this._radius(ability, profile, 'endRadius', 'endRadiusKey', 0.5));
     }
-    const dmg = profile.damage * this.damageScale * (this.dmgMul[ability.element] ?? 1);
+    const base = this.baseDmg?.[ability.element] ?? profile.damage;
+    const dmg = base * this.damageScale * (this.dmgMul[ability.element] ?? 1);
     for (const e of hits) {
       if (profile.radial) _dir.subVectors(e.root.position, _end).setY(0);
       else _dir.copy(ability.direction).setY(0);
@@ -172,9 +174,11 @@ export function createSkills({ scene, camera, getEnemies, radiusOf = 0.5, onHit 
     resize(w, h) { frame.uResolution.value.set(w, h); },
     cooling,
     setDamageMul(element, mul) { combat.dmgMul[element] = mul; },
-    cast(element, origin, direction, distance = 12, cdMul = 1) {
+    setBaseDamage(map) { combat.baseDmg = map || null; },
+    /** cdSeconds：绝对冷却秒数；省略时退回 demo settings 里的冷却。 */
+    cast(element, origin, direction, distance = 12, cdSeconds = null) {
       if (cooling(element) > 0) return null;
-      cooldowns.set(element, (settings[element]?.cooldown ?? 2) * cdMul);
+      cooldowns.set(element, cdSeconds ?? (settings[element]?.cooldown ?? 2));
       const ability = manager.cast(origin, direction, distance, element);
       if (ability) noFog(ability.group);
       return ability;

@@ -22,12 +22,40 @@ export const RANGE = {
   void: 9, singularity: 8, worldtree: 6, snare: 7, glacier: 7, meteor: 10,
 };
 
+/**
+ * 战斗平衡表：一处改完全局生效。
+ * 伤害与冷却都按「单次施法」设计——冷却越长的技能单发越重，
+ * 十技能的 DPS 落点控制在 26–40，避免某个技能一枝独秀。
+ */
+export const BALANCE = {
+  damage: {
+    ice: 60,          // 单段直线
+    thunder: 58,      // 单段直线
+    beam: 9,          // ×10 tick ≈ 90
+    phoenix: 90,      // 单次范围
+    void: 70,         // 单次直线
+    singularity: 14,  // ×6 tick ≈ 84
+    worldtree: 85,    // 单次大范围
+    snare: 14,        // ×6 tick ≈ 84
+    glacier: 95,      // 单次范围（最高 DPS）
+    meteor: 120,      // 单次范围（最高单发）
+  },
+  cooldown: {
+    ice: 1.6, thunder: 1.8, beam: 2.6, phoenix: 3.0, void: 2.4,
+    singularity: 3.2, worldtree: 3.0, snare: 2.8, glacier: 2.4, meteor: 3.6,
+  },
+  hpBase: 44,        // 第 1 波僵尸血量（低于冰枪 60 → 起手一击必杀）
+  hpGrowth: 1.13,    // 每波血量乘数
+  killHeal: 2,       // 每次击杀回血
+  levelHeal: 0.2,    // 每级回血（占最大生命比例）
+};
+
 export const CARD = {
   damage: 0.25,          // 单技能：每张 +25%
   cooldown: 0.85,        // 单技能：每张 ×0.85
   damageAll: 0.12,
   cooldownAll: 0.90,
-  minCooldown: 0.35,     // 冷却乘子的下限，避免叠到 0
+  minCooldown: 0.55,     // 冷却乘子的下限：最狠也只到 0.55，防止后期无 CD 连发
 };
 
 /** 升到下一级需要的击杀数：8、10、12 … */
