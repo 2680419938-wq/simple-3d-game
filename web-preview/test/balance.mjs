@@ -46,6 +46,8 @@ ok('fully upgraded cooldown never drops below 0.7 s', worst >= 0.7, 'worst=' + w
 // 回复：只够续命，不能变成无敌
 ok('kill heal is small but real', BALANCE.killHeal > 0 && BALANCE.killHeal <= 4, 'killHeal=' + BALANCE.killHeal);
 ok('level heal under a third of max hp', BALANCE.levelHeal > 0 && BALANCE.levelHeal <= 0.3, 'levelHeal=' + BALANCE.levelHeal);
+ok('heal pickup is worth more than a kill but under a quarter of max hp', BALANCE.pickupHeal > BALANCE.killHeal * 3 && BALANCE.pickupHeal <= 25, 'pickupHeal=' + BALANCE.pickupHeal);
+ok('xp pickup is worth 1–3 kills and never a full level', BALANCE.pickupXp >= 1 && BALANCE.pickupXp <= 3 && BALANCE.pickupXp < needFor(1), 'pickupXp=' + BALANCE.pickupXp);
 
 // 玩家侧常数（main.js / enemy.js 里，不是可 import 的纯数据，只能读源码断言）
 const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');

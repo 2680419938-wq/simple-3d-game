@@ -37,15 +37,26 @@ const near = (a, b, tol = 0.06) => Math.abs(a - b) <= tol;
   w.resolve(p, R, 0.7);
   ok(near(p.x, 4.2, 1e-6) && near(p.z, 4.2, 1e-6), 'no side push when above crate top');
 }
-// 6) 拾取与去重
+// 6) 道具：随机投放的两种类型、拾取去重、复用池
 {
-  const o = w.orbs[0];
-  const got = w.tick(0.016, 0, { x: o.x, y: o.base - 1.0, z: o.z }, 1.15);
-  ok(got === 1 && o.taken === true, 'pickup counts once (got ' + got + ')');
-  ok(w.tick(0.016, 0, { x: o.x, y: o.base - 1.0, z: o.z }, 1.15) === 0, 'same orb not counted twice');
-  const far = w.orbs[1];
-  ok(w.tick(0.016, 0, { x: far.x + 4, y: 0, z: far.z }, 1.15) === 0, 'far orb not picked');
-  ok(w.total === 12 && w.orbs.length === 12, 'orb count = ' + w.total);
+  ok(w.active() === 0 && w.orbs.length === 0, 'no pickups before spawning');
+  const h = w.spawnPickup('heal', 2, 0.55, 3);
+  const x = w.spawnPickup('xp', -3, 0.55, -2);
+  ok(w.active() === 2 && h.kind === 'heal' && x.kind === 'xp', 'spawn both kinds');
+
+  const out = [];
+  const got = w.tick(0.016, 0, { x: h.x, y: h.base - 1.0, z: h.z }, 1.15, out);
+  ok(got === 1 && h.taken === true && out[0].kind === 'heal', 'pickup reports its kind (got ' + got + ')');
+  ok(w.tick(0.016, 0, { x: h.x, y: h.base - 1.0, z: h.z }, 1.15) === 0, 'same pickup not counted twice');
+  ok(w.tick(0.016, 0, { x: x.x + 4, y: 0, z: x.z }, 1.15) === 0, 'far pickup not taken');
+  ok(w.active() === 1, 'active drops to 1');
+
+  const again = w.spawnPickup('xp', 5, 0.55, 5);
+  ok(again === h && w.orbs.length === 2, 'taken pickup is recycled, not reallocated');
+  ok(again.mesh.visible === true && again.kind === 'xp', 'recycled pickup is visible again as xp');
+
+  ok(w.resetPickups() === 2 && w.active() === 0, 'resetPickups clears the ground');
+  ok(w.spawnPickup('nope', 0, 0.55, 0).kind === 'xp', 'unknown kind falls back to xp');
 }
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL PASS');
 process.exit(fails ? 1 : 0);

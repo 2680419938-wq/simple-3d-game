@@ -54,7 +54,7 @@ Reallusion Character Creator 标准人形骨架、**自带走路动作（10 个�
 | `dragon-man-final/` | **成品 GLB**：异形 `Alien_Walk_Jump_2k.glb` + 龙人 T/A-Pose、Walk、Run |
 | `异形/` | 异形原始 437 MB 素材（4K 原版，本地保留，不进仓库） |
 | `AnimLib/` | **素材验收**：`inspect_fbx.py`（丢进来的 Mixamo FBX 先过这一关：版本 7100+ / 帧率 / 骨架 / 动作时长 / 髋部水平漂移，判定能不能进管线）。**动作导入器**：`retarget_import.py`（Mixamo → 龙人）、`mixamo_retarget.py`（Mixamo → 异形 CC 骨架，含中立帧归一化/去根位移/逐帧贴地）、`style_run.py`（前倾/低头/收肘风格化）、`ground_run.py`（逐帧抬升防穿地）、`alien_jump_build.py`（重定向 Jumping.fbx → Idle/Walk/Jump 打包）、`alien_clip_add.py`（往主 GLB 追加任意 Mixamo 动作：中立帧/world 模式、根位移、整段+逐帧贴地、前倾风格化）、`zombiegirl_build.py`（Mixamo With Skin 角色 → 网页用敌人 GLB：贴图去重降 1K、烘 NLA 动作轨） |
-| `web-preview/` | three.js 网页预览 + **玩法原型**（零依赖 `node tools/serve.mjs`）：动作播放、关卡碰撞、跳跃、收集，`test/` 下有 node 测试 |
+| `web-preview/` | three.js 网页预览 + **玩法原型**（零依赖 `node tools/serve.mjs`）：动作播放、关卡碰撞、跳跃、随机道具，`test/` 下有 node 测试 |
 | `dragon-men-rebuild/` | 龙人生成管线脚本（Blender Python） |
 | `启动预览.cmd` | 一键起本地预览服务 |
 | `同步到gitee.cmd` | 一键提交并推送 |
@@ -107,7 +107,8 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
   `leafcol`（GLB 里是 COLOR_0）、BirdSil 近黑；体积雾 `MorningFog` 网格直接丢弃，改由 three.js 的 fog 代替。
 - 碰撞：加载后遍历 `*_Br_` 枝干网格，取 y<1.3 m 的顶点算 XZ 包围盒当树干（45 棵，中位宽 1.17 m），玩家圆半径 0.55 m，
   所以贴着树走会被挡住；树林无高低差，站台逻辑不参与。
-- 收集球改成绕原点两圈的 12 个点，点位不落在树干里。
+- 地面道具不再预摆固定点位（见「玩法原型」的道具段），改由 spawner 随机投放在空地上，所以森林里也不会再出现「球埋在树干里」。
+- 另外新增 `?pickup=heal@x,z;xp@x,z` 调试参数，用来在指定位置摆道具（截图用）。
 - `?scene=arena` 可回到木箱场地测跳跃与踩台面。
 
 ### 大气与后处理
@@ -128,13 +129,16 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 ## 玩法原型（three.js，进行中）
 
-20 × 20 的场地里**收集 12 个青色球**，左上角显示进度和计时，收满后显示通关时间，按 R 重开。
+20 × 20 的场地里打**无限波次的僵尸**，地上随机刷**两种道具**（回血 / 经验），走过去自动拾取；左上角显示血量、等级、波次、道具计数和计时，按 R 重开。原来「收集 12 个青球 → 通关」的玩法已经去掉：它和无限波次的 roguelite 循环冲突（12 个球一收完就没得捡了）。
 
 - **碰撞**：玩家按半径 0.55 m 的圆在 XZ 平面推挤，箱子侧面和边界墙都挡人；顶面高度单独算，所以能站上去，走出边缘会掉下来。
 - **跳跃**：`JUMP_V = 5.4`、`GRAV = 16.3` → 顶点 0.85 m、滞空 0.65 s，和 Jump 动作的离地/落地帧对齐；起跳冲量在蓄力 0.38 s 之后才给，避免「动画还在下蹲、人已经飞了」。
-- **可达性**：0 → 0.5 → 1.05 → 1.6 m 的梯级、0.45 / 0.9 / 1.35 m 三级台阶；跳一级的上限是 0.85 m，所以 12 个球全部拿得到（地面 6 个 + 台面 6 个）。
+- **可达性**：0 → 0.5 → 1.05 → 1.6 m 的梯级、0.45 / 0.9 / 1.35 m 三级台阶，跳一级的上限是 0.85 m，所以台面都上得去。道具的随机落点会先查 `groundAt`，台面高于 1.6 m 的点直接重掷——不会出现「刷在够不着的台顶」。
+- **地面道具（两种）**：**回血**=绿色晶体 + 绿环，恢复 `BALANCE.pickupHeal = 12`；**经验**=紫色晶体 + 紫环，给 `BALANCE.pickupXp = 2` 点经验（1 次击杀 = 1 点，所以一个紫球等于两只僵尸）。两者都是**随机类型**：每 1.6 s 补一个，地面最多同时 7 个，离玩家至少 2.5 m、半径 4–8.4 m 的环带里随机取点。拾取走 `world.tick()`（半径 1.15 m），命中后 `out` 里带 `kind`，`main.js` 的 `collectPickup()` 按类型结算。
+- **道具不涨内存**：拾取过的道具进 `world` 的复用池（`free`），下次 `spawnPickup()` 直接换材质/坐标复用同一个 mesh——无限波次跑一小时也只有 7 组 mesh、23 个 draw 以内。
+- **回调**：经验道具只加经验（`addXp()`），**不顺带触发击杀回血**；回血道具只回血，不推进等级——两条路径分开，免得「喝血瓶升了级」这种手感。
 - **代码**：`web-preview/src/world.js`（关卡、碰撞、拾取、`stepVertical` 竖直积分）、`web-preview/src/main.js`（第三人称控制、动画状态机、重力）。
-- **测试**：`cd web-preview && node test/world.mjs && node test/physics.mjs` —— 撞墙停在墙前、台面高度、拾取去重、跳跃顶点/滞空、走空掉落，11 + 5 项全通过。
+- **测试**：`cd web-preview && node test/world.mjs && node test/physics.mjs` —— 撞墙停在墙前、台面高度、两种道具的投放/类型回传/拾取去重/复用池/重置、跳跃顶点/滞空、走空掉落，17 + 5 项全通过。
 - **调试参数**：`?pos=x,z` 指定落点、`?dist=`/`?pitch=`/`?yaw=`/`?fov=` 定视角、`?nolock=1` 关指针锁定（无头截图用）、`?jump=1&jd=<ms>` 自动起跳。
 
 ### 事件特效
@@ -194,8 +198,8 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
   ```
   状态机优先级是 **attack > hurt > jump > locomotion**：受击时立刻交叉淡入（0.05 s），挥击中不打断（`atkT > 0` 时跳过受击片段，只扣血），片段播完用 `setAnim(want, 0.22)` 混回走/跑/站。受击期间不能出刀。
 - **为什么受击必须加 `--inplace`**：这条动作在 Mixamo 页面勾了 In Place，实测**没去掉**——逐帧量 hips 从 y=0.01 漂到 0.80（向后退了 0.8 m），于是 `inspect_fbx.py` 的「原地」判定也漏掉了它（只看部分分量，别拿它当唯一依据）。`alien_clip_add.py` 的 `--inplace` 在算完 `TWN` 之后把根位移的 x/y 归零、保留竖直起伏；重定向后逐帧量 `CC_Base_Hip_02` 的水平漂移 = **0.000**，头高 1.746 → 1.580（第 25 帧弯到最低）→ 1.731。
-- **受击与波次**：玩家 100 HP，被打 12 点、0.6 s 无敌帧（同时是受击片段的播放窗口）、归零回原点满血；一波清空 2.8 s 后刷下一波，最多 3 波（1/2/3/4 只）。
-- **HUD**：游戏行变成 `HP 100 / 100 · 僵尸 1 · 第 1 波 · 收集 0 / 12 · 0.4 s`，被击倒时显示「被击倒 · 重生中」。
+- **受击与波次**：玩家 100 HP，被打 9 点（见「数值平衡」）、0.6 s 无敌帧（同时是受击片段的播放窗口）、归零回原点满血；一波清空 2.2 s 后刷下一波，**无限波次**（每波 `min(2 + wave, 8)` 只）。
+- **HUD**：游戏行是 `HP 100 / 100 · Lv 1 1/8 · 僵尸 1 · 第 1 波 · 道具 血×0 经验×1 · 0.4 s`，被击倒时显示「被击倒 · 重生中」。
 - **测试**：`node test/enemyglb.mjs`（14 项）验烘好的 GLB——根节点 scale 为 1、5 条 clip 齐全、每条 ≥150 条轨道、3 个网格拆成 7 个蒙皮图元共 7448 三角、rest pose 髋 1.08 m / 头 1.82 m，并且逐条播一遍确认躯干仍竖直（防「套错坐标系整个人躺倒」这类回归）。`node test/enemy.mjs`（16 项）走回退路径：骨数、占位体格高度与脚底、动作确实在驱动骨骼（手臂骨四元数与 rest pose 的夹角 > 0.05）、追击位移、20 伤存活 / 再 20 伤阵亡播 death、2.6 s 后隐藏。跑法与 `world.mjs`、`physics.mjs` 一样在 `web-preview` 下 `node test/xxx.mjs`。node 里 GLTFLoader 没有 DOM/ImageBitmap，测试先用 20 行把 GLB 的纹理解析掉再喂给它。
 - **调试参数**：`?foe=x,z` 把第一只僵尸摆到指定坐标（截图用，默认在 `SPAWNS` 里）；`?atk=1` 自动连挥（HUD 额外显示 `cur / atkT / hit / 僵尸数`，用来验状态机）；`?noatk=1` 退回旧版「无片段，只有弧光 + 前冲」，专门拍前后对照；`?hurt=1` 每 0.6 s 循环播一次受击（扣 0 HP，截图用），配合 `&clip=hurt&freeze=<秒>` 可以定格看单帧。
 - **贴图与过曝**：真贴图下敌人的受击闪白会整只过曝成橙色，`setFlash` 的 emissive 增量从 0.7 收到 0.34、强度从 1.6 收到 0.8、衰减从 4/s 提到 6/s（0.17 s），现在只是「亮一下」。
@@ -251,10 +255,12 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 - **僵尸血量**：`hpBase 44 × hpGrowth 1.13^(wave-1)` → 第 1 波 44（冰枪一发带走，新手期手感是「打中就死」）、第 2 波 50、第 5 波 72（冰枪打不死了，必须靠卡）、第 9 波 117、第 15 波 244。原来的 `hpScale = 1 + 0.22 × (wave - 1)` 线性增长换掉了。
 - **技能之间不许一枝独秀**：十技能的施法 DPS 全部落在 26–42，最强/最弱 ≤ 1.6×；单发最重的是陨石（120），冷却最长的也是它（3.6 s）。冷却带 1.3–4 s，乘上 `CARD.minCooldown = 0.55` 之后最狠也只到 0.88 s，不会连发到失去节奏。
 - **玩家**：血量 100；近战挥击 20 → **26** 伤（`main.js` 的 `ATTACK.dmg`）；**击杀回 2 血**、**每升一级回 20% 最大生命**（`BALANCE.killHeal / levelHeal`，都接在 `gainXp()` 里，两处击杀点都走这条路）——这是唯一的回复手段，量级是「清一波回七八点」，够续命不够无敌。
+- **道具**：回血球 12 点（≈ 6 次击杀的回血量，但不用冒险）、经验球 2 点（= 2 次击杀）。两个数在 `BALANCE.pickupHeal / pickupXp`，`test/balance.mjs` 卡在「回血 > 3 倍击杀回血且 ≤ 25」「经验 1–3 且小于一级所需」。
 - **僵尸**：单次咬 12 → **9** 伤、攻击间隔 1.6 → **1.5 s**（`enemy.js` 的 `ENEMY.dmg / attackCD`）。三只贴脸 ≈ 18 DPS，满血能站 5.5 s，够放两三个技能再撤；8 只围住仍然必死，后期压力交给技能与冷却。
 - **为什么伤害表放在 `progression.js` 而不是 `abilityProfiles.js`**：后者是 demo 的原始文件，`damage` 与命中形状混在一起；`skills.js` 现在只从它取形状/半径/tick 间隔，伤害走 `setBaseDamage(BALANCE.damage)` 覆盖（`_apply` 里 `this.baseDmg?.[element] ?? profile.damage`）。这样改数值不碰移植进来的 demo 代码，将来 demo 更新也能整块替换。
 - **测试**：`node test/balance.mjs` 16 项——十技能数值齐全、第 1 波任何直线技能一发必杀、第 1 波任何 tick 技能单次施法内打死、第 5 波冰枪一发打不死、血量单调增长、单发落在 55–130、DPS 落在 26–42、极差 ≤ 1.6×、陨石单发最重、冷却 1.3–4 s、满级冷却 ≥ 0.7 s、击杀回血 ≤ 4、升级回血 ≤ 30% 最大生命、近战 20–35、僵尸 7–12 伤 / 1.2–2 s、三只僵尸杀满血玩家要 > 3 s；跑完顺带打印上表与血量表。`ENEMY` / `ATTACK` 在 import three 的模块里，node 侧用源码正则断言（改错就红）。
 - **实战验证**：`?scene=arena&unlock=1&foes=1&foe=0.5,5&skill=ice&skillhold=1.2&still=1&sun=40&yaw=1.57&pitch=0.18&dist=6&nolock=1` —— 第 1 波的单只僵尸被一发冰枪清掉，HUD 读 `僵尸 0 活`。证据图 `_shots/skills/bal_wave1.png`。
+- **道具证据**：`_shots/skills/pick_two.png`（`?pickup=heal@2.2,-2.6;xp@-2.4,-2.2`：左边紫经验球、右边绿回血球，各带同色地面环）、`_shots/skills/pick_xp.png`（`?pickup=xp@0.35,0.35` 放在脚下被自动拾取：HUD 读 `Lv 1 2/8` 与 `道具 血×0 经验×1`，脚边青色扩散环是 `vfx.pickup`）。
 
 ### 视角与操控（已优化）
 

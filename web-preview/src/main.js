@@ -68,7 +68,7 @@ const ground = new THREE.Mesh(
 ground.receiveShadow = true;
 scene.add(ground);
 
-const world = createWorld(scene, { arena: !useForest, orbs: !useForest });
+const world = createWorld(scene, { arena: !useForest });
 
 const grid = new THREE.GridHelper(60, 60, 0x3d4657, 0x22262e);
 grid.material.transparent = true;
@@ -207,20 +207,14 @@ if (useForest) {
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）
   loadForest(scene, '/Forest_Morning.glb', (res) => {
     world.addBoxes(res.boxes);
-    const pts = [];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.35;
-      pts.push([Math.cos(a) * (5.5 + (i % 3) * 3.0), 0.55, Math.sin(a) * (5.5 + (i % 3) * 3.0)]);
-    }
-    world.addOrbs(pts);
-    window.__forest = { trunks: res.boxes.length, orbs: world.total };
+    window.__forest = { trunks: res.boxes.length };
     const bb = new THREE.Box3().setFromObject(res.root);
-    dbg('forest ok: trunks ' + res.boxes.length + ' orbs ' + world.total);
+    dbg('forest ok: trunks ' + res.boxes.length);
     dbg('bbox ' + bb.min.toArray().map((v) => v.toFixed(1)).join(',') + ' -> ' + bb.max.toArray().map((v) => v.toFixed(1)).join(','));
     const widths = res.boxes.map((b) => Math.max(b.maxx - b.minx, b.maxz - b.minz)).sort((a, b) => b - a);
     dbg('trunk w max ' + widths[0].toFixed(2) + ' med ' + widths[Math.floor(widths.length / 2)].toFixed(2));
     dbg('boxes ' + res.boxes.slice(0, 3).map((b) => '[' + ((b.minx + b.maxx) / 2).toFixed(1) + ',' + ((b.minz + b.maxz) / 2).toFixed(1) + ' w' + Math.max(b.maxx - b.minx, b.maxz - b.minz).toFixed(1) + ']').join(' '));
-    console.log('forest ready: trunks', res.boxes.length, 'orbs', world.total);
+    console.log('forest ready: trunks', res.boxes.length);
   }, (e) => { dbg('forest ERR ' + (e && e.message)); console.error('forest load failed', e); });
 }
 
@@ -414,14 +408,22 @@ function closeCards() {
   if (cardsEl) cardsEl.classList.remove('show');
 }
 
-function gainXp(kills = 1) {
-  if (kills <= 0) return;
-  hp = Math.min(hpMax, hp + BALANCE.killHeal * kills);   // 击杀回血：唯一的回复手段
-  const ups = prog.addKill(kills);
+/** 只加经验（经验道具走这里，不该顺带回血）。返回本次升了几级。 */
+function addXp(n = 1) {
+  if (n <= 0) return 0;
+  const ups = prog.addKill(n);
   if (ups > 0) {
     hp = Math.min(hpMax, hp + ups * BALANCE.levelHeal * hpMax);
     audio.play('levelup'); cardQueue += ups; if (!cardOpen) openCards();
   }
+  return ups;
+}
+
+/** 击杀：经验 + 少量回血（回复手段见 BALANCE.killHeal）。 */
+function gainXp(kills = 1) {
+  if (kills <= 0) return;
+  hp = Math.min(hpMax, hp + BALANCE.killHeal * kills);
+  addXp(kills);
 }
 
 /** L 键：直接升一级并弹卡；K 键：免费解锁下一个技能（试玩用，不计击杀）。 */
@@ -655,13 +657,48 @@ const PLAYER_R = 0.55;
 const GRAV = 16.3;
 const JUMP_V = 5.4;      // 顶点 0.89 m、滞空 0.66 s：够跳上 0.5 m 一级的箱子，也和 Jump 动作的落地帧对得上
 let py = 0, vy = 0, grounded = true, takeoffT = -1, wasGrounded = true;
-let collected = 0, playTime = 0, finished = false;
+let playTime = 0;
+
+// ---- 地面道具：随机投放，两种（回血 / 经验） ----
+const PICKUP = { max: 7, interval: 1.6, rMin: 4.0, rMax: 8.4, minDist: 2.5, maxTop: 1.6 };
+let pickupT = 0, pickedHeal = 0, pickedXp = 0, pickupSeeded = false;
+
+/** 在场地里随机找一个够得着的点投放道具（离玩家太近/台子太高就重掷）。 */
+function spawnPickupAt() {
+  if (!model) return false;
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = PICKUP.rMin + Math.random() * (PICKUP.rMax - PICKUP.rMin);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.hypot(x - model.position.x, z - model.position.z) < PICKUP.minDist) continue;
+    const top = world.groundAt(x, z, 3);
+    if (top > PICKUP.maxTop) continue;                     // 别丢到跳不上去的台顶
+    world.spawnPickup(Math.random() < 0.5 ? 'heal' : 'xp', x, top + 0.55, z);
+    return true;
+  }
+  return false;
+}
+
+function collectPickup(p) {
+  vfx.pickup(p.x, p.y, p.z, py);
+  audio.play('pickup', spatial(p.x, p.z));
+  if (p.kind === 'heal') {
+    hp = Math.min(hpMax, hp + BALANCE.pickupHeal);
+    pickedHeal++;
+    dbg('pickup heal +' + BALANCE.pickupHeal + ' → HP ' + Math.round(hp));
+  } else {
+    addXp(BALANCE.pickupXp);
+    pickedXp++;
+    dbg('pickup xp +' + BALANCE.pickupXp + ' → Lv ' + prog.level + ' ' + prog.xp + '/' + prog.need);
+  }
+}
 let crouched = false;   // C 键切换：蹲下（这个动作只有下蹲过程，起身用 0.35 s 淡出回站立）
 const gameEl = document.getElementById('game');
 const flashEl = document.getElementById('flash');
 function resetGame() {
   py = 0; vy = 0; grounded = true; takeoffT = -1;
-  collected = 0; playTime = 0; finished = false;
+  playTime = 0; pickupT = 0; pickedHeal = 0; pickedXp = 0;
+  world.resetPickups();
   hp = hpMax; hurtT = 0; downT = 0; hurtAnimT = 0; atkT = 0; atkCD = 0; atkHit = false;
   wave = 0; waveT = 0;
   camDist = null;                        // 重开后相机距离重新算，别带着上一局的遮挡值
@@ -671,7 +708,7 @@ function resetGame() {
   enemies.length = 0;
   spawnWave();
   if (model) { model.position.set(0, 0, 0); modelYaw = 0; }
-  for (const o of world.orbs) { o.taken = false; o.mesh.visible = true; o.ring.visible = true; }
+  for (let i = 0; i < 3; i++) spawnPickupAt();   // 开局先在地上放三个，不用等刷新
 }
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') resetGame();
@@ -844,22 +881,31 @@ function update(dt) {
       }
     }
 
-    if (!finished) {
-      picked.length = 0;
-      collected += world.tick(dt, performance.now() / 1000, { x: model.position.x, y: py, z: model.position.z }, 1.15, picked);
-      for (const orb of picked) { vfx.pickup(orb.x, orb.y, orb.z, py); audio.play('pickup', spatial(orb.x, orb.z)); }
-      playTime += dt;
-      if (world.total > 0 && collected >= world.total) { finished = true; jumpT = 0; }
-    } else {
-      world.tick(dt, performance.now() / 1000, { x: 1e9, y: 0, z: 0 });
+    // 地面道具：开场先摆几个（?pickup=heal@x,z;xp@x,z 可指定，截图/调试用），之后定时随机补位
+    if (!pickupSeeded && model) {
+      pickupSeeded = true;
+      if (params.has('pickup')) {
+        for (const spec of params.get('pickup').split(';')) {
+          const hit = /^(heal|xp)@(-?[\d.]+),(-?[\d.]+)$/.exec(spec.trim());
+          if (hit) world.spawnPickup(hit[1], parseFloat(hit[2]), 0.55, parseFloat(hit[3]));
+        }
+      } else {
+        for (let i = 0; i < 3; i++) spawnPickupAt();
+      }
     }
+    pickupT -= dt;
+    if (pickupT <= 0 && world.active() < PICKUP.max) {
+      spawnPickupAt();
+      pickupT = PICKUP.interval;
+    }
+    picked.length = 0;
+    world.tick(dt, performance.now() / 1000, { x: model.position.x, y: py, z: model.position.z }, 1.15, picked);
+    for (const p of picked) collectPickup(p);
+    playTime += dt;
     if (gameEl) {
       const alive = enemies.filter((e) => e.alive).length;
       const head = downT > 0 ? '被击倒 · 重生中' : `HP ${Math.round(hp)} / ${hpMax}`;
-      gameEl.textContent = finished
-        ? `通关！${playTime.toFixed(1)} s · 按 R 重开`
-        : `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 收集 ${collected} / ${world.total} · ${playTime.toFixed(1)} s`;
-      gameEl.classList.toggle('win', finished);
+      gameEl.textContent = `${head} · Lv ${prog.level} ${prog.xp}/${prog.need} · 僵尸 ${alive} · 第 ${Math.max(1, wave)} 波 · 道具 血×${pickedHeal} 经验×${pickedXp} · ${playTime.toFixed(1)} s`;
     }
     rig.target.lerp(
       new THREE.Vector3(model.position.x, model.position.y + (crouched ? 1.05 : 1.45), model.position.z),

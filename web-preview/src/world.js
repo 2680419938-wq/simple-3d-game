@@ -14,7 +14,6 @@ export function stepVertical(p, dt, g, gh) {
 
 export function createWorld(scene, opts = {}) {
   const useArena = opts.arena !== false;
-  const useOrbs = opts.orbs !== false;
   const colliders = [];   // { minx, maxx, minz, maxz, top }
   const orbs = [];
   const group = new THREE.Group();
@@ -63,39 +62,74 @@ export function createWorld(scene, opts = {}) {
   block(6.4, -4.4, 1.4, 0.7, 1.4);
   }
 
-  // 收集球：地面一圈 + 平台顶
-  const orbMat = new THREE.MeshBasicMaterial({ color: 0x9df4ff, toneMapped: false });
+  // 地面道具：回血（绿）与经验（紫），不再预摆固定位置，由 main.js 的 spawner 随机投放。
+  // 模型/材质按类型共享，拾取后进复用池——无限波次下道具会一直刷，不建新的就不会涨内存。
+  const PICKUP_KINDS = {
+    heal: { color: 0x7dff9a, ring: 0x46d97a },
+    xp: { color: 0xc9a3ff, ring: 0x8f5cff },
+  };
   const orbGeo = new THREE.IcosahedronGeometry(0.24, 0);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, toneMapped: false });
-  function orb(x, y, z) {
-    const m = new THREE.Mesh(orbGeo, orbMat);
-    m.position.set(x, y, z);
-    group.add(m);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.42, 24), ringMat);
+  const ringGeo = new THREE.RingGeometry(0.34, 0.42, 24);
+  const meshMat = {}, ringMat = {};
+  for (const k of Object.keys(PICKUP_KINDS)) {
+    meshMat[k] = new THREE.MeshBasicMaterial({ color: PICKUP_KINDS[k].color, toneMapped: false });
+    ringMat[k] = new THREE.MeshBasicMaterial({
+      color: PICKUP_KINDS[k].ring, transparent: true, opacity: 0.3, side: THREE.DoubleSide, toneMapped: false,
+    });
+  }
+  const free = [];
+
+  function newPickup() {
+    const mesh = new THREE.Mesh(orbGeo, meshMat.xp);
+    const ring = new THREE.Mesh(ringGeo, ringMat.xp);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.012, z);
+    group.add(mesh);
     group.add(ring);
-    orbs.push({ mesh: m, ring, base: y, taken: false, x, z });
+    const o = { mesh, ring, kind: 'xp', base: 0.55, taken: true, x: 0, z: 0 };
+    orbs.push(o);
+    return o;
   }
-  if (useOrbs) {
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.4;
-    orb(Math.cos(a) * 6.6, 0.55, Math.sin(a) * 6.6);
-  }
-  orb(4.2, 0.5 + 0.55, 4.2);
-  orb(4.6, 1.0 + 0.55, 1.7);
-  orb(-4.4, 1.6 + 0.55, 3.0);
-  orb(-1.0, 0.45 + 0.55, 6.0);
-  orb(1.0, 0.9 + 0.55, 6.2);
-  orb(3.0, 1.35 + 0.55, 6.2);
+
+  /** 投放一个道具；kind 只认 heal / xp，其余一律当 xp。返回该道具。 */
+  function spawnPickup(kind, x, y = 0.55, z = 0) {
+    if (!PICKUP_KINDS[kind]) kind = 'xp';
+    const o = free.pop() || newPickup();
+    o.kind = kind;
+    o.taken = false;
+    o.x = x; o.z = z; o.base = y;
+    o.mesh.material = meshMat[kind];
+    o.mesh.position.set(x, y, z);
+    o.mesh.visible = true;
+    o.ring.material = ringMat[kind];
+    o.ring.position.set(x, 0.012, z);
+    o.ring.visible = true;
+    return o;
   }
 
   return {
     colliders,
     orbs,
-    get total() { return orbs.length; },
+    spawnPickup,
+    /** 还在地上的道具数量 */
+    active() {
+      let n = 0;
+      for (const o of orbs) if (!o.taken) n++;
+      return n;
+    },
+    /** 收走地上全部道具（重开用），返回收走的数量 */
+    resetPickups() {
+      let n = 0;
+      for (const o of orbs) {
+        if (o.taken) continue;
+        o.taken = true;
+        o.mesh.visible = false;
+        o.ring.visible = false;
+        free.push(o);
+        n++;
+      }
+      return n;
+    },
     addBoxes(list) { for (const b of list) colliders.push(b); },
-    addOrbs(pts) { for (const p of pts) orb(p[0], p[1] === undefined ? 0.55 : p[1], p[2]); },
     /** 当前位置可站立的最高面（低于脚上方 0.4 m 的顶面才算） */
     groundAt(x, z, y) {
       let best = 0;
@@ -142,8 +176,9 @@ export function createWorld(scene, opts = {}) {
         if (dx * dx + dz * dz + dy * dy * 0.35 < radius * radius) {
           o.taken = true;
           got++;
-          if (out) out.push({ x: o.mesh.position.x, y: o.mesh.position.y, z: o.mesh.position.z });
+          if (out) out.push({ x: o.mesh.position.x, y: o.mesh.position.y, z: o.mesh.position.z, kind: o.kind });
           o.mesh.visible = false; o.ring.visible = false;
+          free.push(o);
         }
       }
       return got;
