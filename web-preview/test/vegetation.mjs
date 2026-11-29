@@ -72,7 +72,7 @@ test('forest detail tags rocks and wood for PBR and enhances only tufts', () => 
     if (object.material?.userData.vegetationEnhanced) tufts++;
   });
   assert.equal(tufts, 2);
-  assert.equal(rocks, 3);
+  assert.equal(rocks, 5, 'large rocks plus instanced pebbles and earth clods');
   assert.equal(wood, 2);
   assert.equal(detail.vegetationMaterials, 1);
 });

@@ -37,7 +37,7 @@ function skyDome(sunDir) {
 export const FOREST_ATMO_SCALE = 0.045;
 
 const MAT_COLOR = {
-  Bark: 0x2f2a24, Ground: 0x5f6455, GrassM: 0x6f7c57, BirdSil: 0x0d0f12, Leaf: 0xffffff,
+  Bark: 0x2f2a24, Ground: 0x554b40, GrassM: 0x756b4a, BirdSil: 0x0d0f12, Leaf: 0xffffff,
 };
 
 export function setupForestLook(scene, renderer) {
@@ -122,7 +122,7 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
         transparent: false,
       });
       const mat = flat ? flatMat : name === 'Bark' ? forestBarkMaterial()
-        : name === 'Ground' ? forestGroundMaterial(3)
+        : name === 'Ground' ? forestGroundMaterial(24)
         : new THREE.MeshStandardMaterial({
           color: base === undefined ? 0xb9bdb4 : base,
           roughness: name === 'Leaf' ? 0.62 : 0.9,
@@ -147,7 +147,7 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
       o.material = mat;
       o.userData.forest = true;
       o.userData.forestMaterial = name;
-      o.userData.pbrRepeat = name === 'Ground' ? 3 : name === 'Bark' ? 2 : 1;
+      o.userData.pbrRepeat = name === 'Ground' ? 24 : name === 'Bark' ? 2 : 1;
     });
     for (const o of dropped) if (o.parent) o.parent.remove(o);
     scene.add(root);

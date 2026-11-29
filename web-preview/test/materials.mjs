@@ -6,10 +6,12 @@ const materials = await import('../src/materials.js').catch(() => ({}));
 
 function fakeMaps() {
   const set = () => ({ map: new THREE.Texture(), normalMap: new THREE.Texture(), roughnessMap: new THREE.Texture() });
-  return { ground: set(), bark: set(), rock: set() };
+  const ground = set();
+  ground.displacementMap = new THREE.Texture();
+  return { ground, bark: set(), rock: set() };
 }
 
-test('PBR loader requests nine local maps with correct color spaces', async () => {
+test('PBR loader requests ten local maps including ground displacement', async () => {
   assert.equal(typeof materials.loadPbrMaps, 'function');
   const original = THREE.TextureLoader.prototype.load;
   const urls = [];
@@ -22,8 +24,9 @@ test('PBR loader requests nine local maps with correct color spaces', async () =
   };
   try {
     const maps = await materials.loadPbrMaps({});
-    assert.equal(urls.length, 9);
-    assert.ok(urls.includes('/materials/Ground037_Color.jpg'));
+    assert.equal(urls.length, 10);
+    assert.ok(urls.includes('/materials/Ground048_Color.jpg'));
+  assert.ok(urls.includes('/materials/Ground048_Displacement.jpg'));
     assert.ok(urls.includes('/materials/Bark014_NormalGL.jpg'));
     assert.ok(urls.includes('/materials/Rock035_Roughness.jpg'));
     for (const set of Object.values(maps)) {
@@ -48,7 +51,7 @@ test('one damaged PBR set falls back independently and disposes its textures', a
     texture.dispose = () => { texture.disposedForTest = true; };
     loaded.push(texture);
     queueMicrotask(() => {
-      if (url === '/materials/Ground037_NormalGL.jpg') onError?.(new Error('missing map'));
+      if (url === '/materials/Ground048_NormalGL.jpg') onError?.(new Error('missing map'));
       else onLoad?.(texture);
     });
     return texture;
@@ -61,7 +64,7 @@ test('one damaged PBR set falls back independently and disposes its textures', a
     assert.equal(maps.ground, null);
     assert.ok(maps.bark);
     assert.ok(maps.rock);
-    for (const texture of loaded.filter(t => t.name.includes('Ground037'))) {
+    for (const texture of loaded.filter(t => t.name.includes('Ground048'))) {
       assert.equal(texture.disposedForTest, true, texture.name);
     }
     assert.equal(warnings.length, 1);
@@ -74,9 +77,9 @@ test('one damaged PBR set falls back independently and disposes its textures', a
 test('forest PBR application preserves non-PBR leaves and sets physical maps', () => {
   assert.equal(typeof materials.applyForestMaterials, 'function');
   const root = new THREE.Group();
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.95 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry().rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.95 }));
   ground.userData.forestMaterial = 'Ground';
-  ground.userData.pbrRepeat = 3;
+  ground.userData.pbrRepeat = 24;
   const bark = new THREE.Mesh(new THREE.CylinderGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
   bark.userData.forestMaterial = 'Bark';
   bark.userData.pbrRepeat = 2;
@@ -90,13 +93,15 @@ test('forest PBR application preserves non-PBR leaves and sets physical maps', (
   assert.equal(ground.material.normalMap.image, maps.ground.normalMap.image);
   assert.equal(ground.material.roughnessMap.image, maps.ground.roughnessMap.image);
   assert.equal(ground.material.roughness, 1);
-  assert.deepEqual(ground.material.map.repeat.toArray(), [3, 3]);
+  assert.deepEqual(ground.material.map.repeat.toArray(), [24, 24]);
+  assert.ok(ground.geometry.attributes.position.count > 1000, 'ground is tessellated for real relief');
+  assert.equal(ground.material.displacementMap, null, 'CPU relief avoids double displacement');
   assert.equal(bark.material.map.image, maps.bark.map.image);
   assert.equal(bark.material.side, THREE.DoubleSide);
   assert.deepEqual(bark.material.map.repeat.toArray(), [2, 2]);
   assert.equal(leaf.material.map, null);
   assert.equal(leaf.material.color.getHex(), 0x336622);
-  const shader = { fragmentShader: '#include <roughnessmap_fragment>', uniforms: {} };
+  const shader = { vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}', fragmentShader: '#include <common>\nvoid main() {\n#include <map_fragment>\n#include <roughnessmap_fragment>\n}', uniforms: {} };
   ground.material.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /roughnessFactor = max\(roughnessFactor, 0\.68\);/);
 });

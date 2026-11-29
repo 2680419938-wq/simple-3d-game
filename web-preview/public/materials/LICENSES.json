@@ -7,9 +7,9 @@
       "license": "CC0-1.0"
     },
     {
-      "name": "ambientCG Ground037",
-      "files": ["Ground037_Color.jpg", "Ground037_NormalGL.jpg", "Ground037_Roughness.jpg"],
-      "source": "https://ambientcg.com/a/Ground037",
+      "name": "ambientCG Ground048",
+      "files": ["Ground048_Color.jpg", "Ground048_NormalGL.jpg", "Ground048_Roughness.jpg", "Ground048_Displacement.jpg"],
+      "source": "https://ambientcg.com/a/Ground048",
       "license": "CC0-1.0"
     },
     {

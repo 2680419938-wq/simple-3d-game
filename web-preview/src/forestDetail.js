@@ -16,21 +16,28 @@ function mulberry(seed) {
   };
 }
 
-/** 一簇草叶：6 片薄三角面，向内收拢、向上收尖 */
+/** 枯草：多段弯曲叶片，有宽度和下垂叶尖，不再是稀疏的粗三角。 */
 function tuftGeometry(rand) {
   const pos = [];
-  const blades = 7;
+  const blades = 16;
+  const segments = 4;
   for (let i = 0; i < blades; i++) {
-    const a = (i / blades) * Math.PI * 2 + rand() * 0.5;
-    const lean = 0.16 + rand() * 0.2;
-    const h = 0.34 + rand() * 0.3;
-    const w = 0.035 + rand() * 0.02;
+    const a = (i / blades) * Math.PI * 2 + rand() * 0.7;
+    const lean = 0.10 + rand() * 0.25;
+    const h = 0.20 + rand() * 0.34;
+    const w = 0.009 + rand() * 0.012;
     const dx = Math.cos(a), dz = Math.sin(a);
-    const bx = dx * 0.05, bz = dz * 0.05;
-    const tx = dx * lean, tz = dz * lean;
-    pos.push(bx - dz * w, 0, bz + dx * w);
-    pos.push(bx + dz * w, 0, bz - dx * w);
-    pos.push(tx, h, tz);
+    const bx = dx * rand() * 0.055, bz = dz * rand() * 0.055;
+    const point = (t, side) => {
+      const width = w * (1 - t * 0.92);
+      return [bx + dx * lean * t * t - dz * width * side,
+        h * (t - 0.13 * t * t), bz + dz * lean * t * t + dx * width * side];
+    };
+    for (let j = 0; j < segments; j++) {
+      const a0 = point(j / segments, -1), b0 = point(j / segments, 1);
+      const a1 = point((j + 1) / segments, -1), b1 = point((j + 1) / segments, 1);
+      pos.push(...a0, ...b0, ...a1, ...b0, ...b1, ...a1);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -114,24 +121,59 @@ export function scatterForest(scene, opts = {}) {
     group.add(im);
   }
 
-  // ---- 草丛 / 蕨叶 ----
+  // ---- 小碎石 / 泥块：半埋、低矮，打破贴图平面的观感 ----
+  const debrisKinds = [
+    { name: 'pebbles', count: 180, min: 0.07, max: 0.24 },
+    { name: 'clods', count: 90, min: 0.09, max: 0.28 },
+  ];
+  for (const kind of debrisKinds) {
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 });
+    const im = new THREE.InstancedMesh(rockGeometry(rand, 0), material, kind.count);
+    im.userData.forestMaterial = 'Rock';
+    im.userData.detailKind = kind.name;
+    im.userData.pbrRepeat = 1;
+    im.receiveShadow = true;
+    for (let i = 0; i < kind.count; i++) {
+      const s = spot(1.4, radius, 0.05) || { x: 0, z: -30 };
+      const sc = kind.min + rand() * (kind.max - kind.min);
+      q.setFromEuler(eul.set(rand() * 0.35, rand() * Math.PI * 2, rand() * 0.35));
+      m4.compose(pv.set(s.x, -0.025, s.z), q,
+        sv.set(sc * (0.8 + rand() * 0.5), sc * (0.45 + rand() * 0.35), sc * (0.8 + rand() * 0.5)));
+      im.setMatrixAt(i, m4);
+      if (kind.name === 'clods') col.setHSL(0.075 + rand() * 0.025, 0.20, 0.16 + rand() * 0.08);
+      else col.setHSL(0.09 + rand() * 0.04, 0.06 + rand() * 0.08, 0.20 + rand() * 0.13);
+      im.setColorAt(i, col);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  // ---- 荒地草丛：成簇分布，灰绿、褐黄和枯褐混合 ----
   const tuftMat = new THREE.MeshStandardMaterial({
-    color: 0x5d7040, roughness: 0.78, metalness: 0, side: THREE.DoubleSide,
+    color: 0xc7b88f, roughness: 0.91, metalness: 0, side: THREE.DoubleSide,
   });
-  if (opts.vegetation) enhanceVegetationMaterial(tuftMat, opts.vegetation, { height: 0.65, amount: 1, translucency: 0.24 });
+  if (opts.vegetation) enhanceVegetationMaterial(tuftMat, opts.vegetation, { height: 0.54, amount: 0.7, translucency: 0.17 });
   const tuftSets = [tuftGeometry(rand), tuftGeometry(rand)];
   for (const geo of tuftSets) {
-    const n = 110;
+    const n = 180;
     const im = new THREE.InstancedMesh(geo, tuftMat, n);
+    im.userData.detailKind = 'dry-tuft';
+    const patches = Array.from({ length: 28 }, () => spot(2.0, radius, 0.15) || { x: 0, z: -30 });
     for (let i = 0; i < n; i++) {
-      const s = spot(2.2, radius, 0.15) || { x: 0, z: -30 };
+      const patch = patches[i % patches.length];
+      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 0.75;
+      const candidate = { x: patch.x + Math.cos(a) * r, z: patch.z + Math.sin(a) * r };
+      const s = blocked(candidate.x, candidate.z, 0.1) ? (spot(2.0, radius, 0.15) || candidate) : candidate;
       eul.set(0, rand() * Math.PI * 2, 0);
       q.setFromEuler(eul);
-      const sc = 0.75 + rand() * 0.9;
-      m4.compose(pv.set(s.x, 0, s.z), q, sv.set(sc, sc * (0.8 + rand() * 0.6), sc));
+      const sc = 0.65 + rand() * 0.85;
+      m4.compose(pv.set(s.x, -0.012, s.z), q, sv.set(sc, sc * (0.65 + rand() * 0.55), sc));
       im.setMatrixAt(i, m4);
-      const t = 0.55 + rand() * 0.45;
-      im.setColorAt(i, col.setRGB(0.32 * t, 0.42 * t, 0.21 * t));
+      const olive = rand() < 0.32;
+      col.setHSL(olive ? 0.16 + rand() * 0.025 : 0.095 + rand() * 0.035,
+        olive ? 0.12 + rand() * 0.08 : 0.18 + rand() * 0.12, 0.22 + rand() * 0.16);
+      im.setColorAt(i, col);
     }
     im.instanceMatrix.needsUpdate = true;
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -227,7 +269,7 @@ export function scatterForest(scene, opts = {}) {
     group,
     vegetationMaterials: opts.vegetation ? 1 : 0,
     pbrMaterials,
-    counts: { rocks: rockTotal, tufts: 220, shrooms, logs: 7, stumps: 5, flies: FLIES },
+    counts: { rocks: rockTotal, tufts: 360, pebbles: 180, clods: 90, shrooms, logs: 7, stumps: 5, flies: FLIES },
     update(dt) {
       t += dt;
       const p = flyGeo.attributes.position;

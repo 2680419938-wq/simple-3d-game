@@ -103,7 +103,7 @@ export function groundMaps(size = TMP) {
     const p = patch[i], g = grain[i], s = pebble[i];
     let m = Math.min(1, Math.max(0, (p - 0.40) * 3.2));      // 苔藓权重（斑块更分明）
     m *= 0.5 + 0.5 * g;
-    const soil = [0.235, 0.185, 0.135], moss = [0.30, 0.375, 0.175], litter = [0.36, 0.26, 0.14];
+    const soil = [0.235, 0.185, 0.135], moss = [0.25, 0.25, 0.16], litter = [0.36, 0.26, 0.14];
     let r = mix(soil[0], moss[0], m), gg = mix(soil[1], moss[1], m), b = mix(soil[2], moss[2], m);
     const leaf = Math.min(1, Math.max(0, (patch[i] * 0.6 + grain[i] * 0.4 - 0.58) * 3.4));   // 落叶碎屑
     r = mix(r, litter[0], leaf * 0.7); gg = mix(gg, litter[1], leaf * 0.7); b = mix(b, litter[2], leaf * 0.7);

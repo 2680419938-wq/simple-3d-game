@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { applyTerrainRelief, enhanceTerrainLook } from './terrain.js';
 
 export const PBR_ASSETS = {
-  ground: 'Ground037',
+  ground: 'Ground048',
   bark: 'Bark014',
   rock: 'Rock035',
 };
@@ -15,7 +16,7 @@ function textureDefaults(texture, srgb) {
 
 export async function loadPbrMaps(manager = THREE.DefaultLoadingManager) {
   const loader = new THREE.TextureLoader(manager);
-  async function loadSet(asset) {
+  async function loadSet(asset, withDisplacement = false) {
     const load = kind => new Promise((resolve, reject) => {
       let texture;
       texture = loader.load(`/materials/${asset}_${kind}.jpg`, resolve, undefined, error => {
@@ -25,6 +26,7 @@ export async function loadPbrMaps(manager = THREE.DefaultLoadingManager) {
     });
     const results = await Promise.allSettled([
       load('Color'), load('NormalGL'), load('Roughness'),
+      ...(withDisplacement ? [load('Displacement')] : []),
     ]);
     if (results.some(result => result.status === 'rejected')) {
       for (const result of results) {
@@ -33,19 +35,21 @@ export async function loadPbrMaps(manager = THREE.DefaultLoadingManager) {
       console.warn(`[PBR] ${asset} unavailable; keeping its procedural material.`);
       return null;
     }
-    const [map, normalMap, roughnessMap] = results.map(result => result.value);
+    const [map, normalMap, roughnessMap, displacementMap] = results.map(result => result.value);
     textureDefaults(map, true);
     textureDefaults(normalMap, false);
     textureDefaults(roughnessMap, false);
-    return { map, normalMap, roughnessMap };
+    if (displacementMap) textureDefaults(displacementMap, false);
+    return { map, normalMap, roughnessMap, displacementMap };
   }
-  const [ground, bark, rock] = await Promise.all(Object.values(PBR_ASSETS).map(loadSet));
+  const [ground, bark, rock] = await Promise.all(Object.values(PBR_ASSETS).map(asset => loadSet(asset, asset === PBR_ASSETS.ground)));
   return { ground, bark, rock };
 }
 
 function repeatedMaps(set, repeat) {
   const maps = {};
-  for (const key of ['map', 'normalMap', 'roughnessMap']) {
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'displacementMap']) {
+    if (!set[key]) continue;
     const texture = set[key].clone();
     texture.repeat.set(repeat, repeat);
     texture.needsUpdate = true;
@@ -66,7 +70,8 @@ export function applyForestMaterials(root, maps) {
     const repeat = object.userData.pbrRepeat || 1;
     const cacheKey = `${setName}:${repeat}`;
     if (!cache.has(cacheKey)) cache.set(cacheKey, repeatedMaps(maps[setName], repeat));
-    const textures = cache.get(cacheKey);
+    const { displacementMap, ...textures } = cache.get(cacheKey);
+    if (setName === 'ground') applyTerrainRelief(object, { displacementMap, repeat });
     const list = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of list) {
       if (!material || !material.isMeshStandardMaterial) continue;
@@ -74,7 +79,8 @@ export function applyForestMaterials(root, maps) {
       material.color.setHex(0xffffff);
       material.roughness = 1;
       material.metalness = 0;
-      material.normalScale.set(setName === 'bark' ? 0.8 : 0.75, setName === 'bark' ? 0.8 : 0.75);
+      const normalStrength = setName === 'ground' ? 1.15 : setName === 'bark' ? 0.8 : 0.75;
+      material.normalScale.set(normalStrength, normalStrength);
       const roughnessFloor = { ground: 0.68, bark: 0.72, rock: 0.65 }[setName];
       material.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -83,6 +89,7 @@ export function applyForestMaterials(root, maps) {
         );
       };
       material.customProgramCacheKey = () => `forest-pbr-${setName}-${roughnessFloor}`;
+      if (setName === 'ground') enhanceTerrainLook(material);
       material.needsUpdate = true;
       changed++;
     }
