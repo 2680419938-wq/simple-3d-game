@@ -140,6 +140,8 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
       }
       o.material = mat;
       o.userData.forest = true;
+      o.userData.forestMaterial = name;
+      o.userData.pbrRepeat = name === 'Ground' ? 3 : name === 'Bark' ? 2 : 1;
     });
     for (const o of dropped) if (o.parent) o.parent.remove(o);
     scene.add(root);

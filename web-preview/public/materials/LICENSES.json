@@ -1,0 +1,28 @@
+{
+  "assets": [
+    {
+      "name": "Forest Slope HDR",
+      "files": ["forest_slope_1k.hdr"],
+      "source": "https://polyhaven.com/a/forest_slope",
+      "license": "CC0-1.0"
+    },
+    {
+      "name": "ambientCG Ground037",
+      "files": ["Ground037_Color.jpg", "Ground037_NormalGL.jpg", "Ground037_Roughness.jpg"],
+      "source": "https://ambientcg.com/a/Ground037",
+      "license": "CC0-1.0"
+    },
+    {
+      "name": "ambientCG Bark014",
+      "files": ["Bark014_Color.jpg", "Bark014_NormalGL.jpg", "Bark014_Roughness.jpg"],
+      "source": "https://ambientcg.com/a/Bark014",
+      "license": "CC0-1.0"
+    },
+    {
+      "name": "ambientCG Rock035",
+      "files": ["Rock035_Color.jpg", "Rock035_NormalGL.jpg", "Rock035_Roughness.jpg"],
+      "source": "https://ambientcg.com/a/Rock035",
+      "license": "CC0-1.0"
+    }
+  ]
+}

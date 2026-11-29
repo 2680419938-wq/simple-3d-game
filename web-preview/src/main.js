@@ -9,6 +9,7 @@ import { forestGroundMaterial, groundMaps, barkMaps } from './textures.js';
 import { scatterForest } from './forestDetail.js';
 import { addAtmo } from './atmo.js';
 import { createPostFX, BLOOM_DEFAULTS } from './postfx.js';
+import { loadPbrMaps, applyForestMaterials } from './materials.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
 import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
@@ -92,6 +93,8 @@ const ground = new THREE.Mesh(
     : new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.95, metalness: 0 })
 );
 ground.receiveShadow = true;
+ground.userData.forestMaterial = 'Ground';
+ground.userData.pbrRepeat = 30;
 scene.add(ground);
 
 const world = createWorld(scene, { arena: !useForest, noProps: params.has('noprops') });   // ?noprops=1：不放木箱/爆炸桶（拍修前对照）
@@ -221,6 +224,8 @@ function setAnim(name, fade = 0.25) {
 const dbgEl = document.getElementById('dbg');
 const dbg = (s) => { if (dbgEl && params.has('dbg')) dbgEl.textContent += s + '\n'; };
 let forestLook = null;
+let forestRoot = null;
+let pbrMaps = null;
 let forestDetail = null;
 let atmo = null;
 let sunT = 0;
@@ -236,7 +241,20 @@ if (useForest) {
   atmo = addAtmo(scene, forestLook.sunDir, params.get('soft') === '0' ? null : postfx.depth,
     { scale: FOREST_ATMO_SCALE * (params.has('fogx') ? parseFloat(params.get('fogx')) : 1.0) });
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）
+  if (!params.has('flat')) {
+    loadPbrMaps().then((maps) => {
+      pbrMaps = maps;
+      const groundCount = applyForestMaterials(ground, maps);
+      const forestCount = forestRoot ? applyForestMaterials(forestRoot, maps) : 0;
+      window.__pbr = { loaded: true, ground: groundCount, forest: forestCount };
+    }).catch((error) => console.warn('PBR maps unavailable; keeping procedural materials', error));
+  }
   loadForest(scene, '/Forest_Morning.glb', (res) => {
+    forestRoot = res.root;
+    if (pbrMaps) {
+      const forestCount = applyForestMaterials(forestRoot, pbrMaps);
+      window.__pbr = { loaded: true, ground: window.__pbr?.ground || 0, forest: forestCount };
+    }
     world.addBoxes(res.boxes);
     if (!params.has('flat')) forestDetail = scatterForest(scene, { boxes: res.boxes, radius: 26 });   // 岩石/蕨草/蘑菇/倒木/萤火虫
     window.__forest = { trunks: res.boxes.length };
