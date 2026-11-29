@@ -1,6 +1,10 @@
 // 大气：太阳光柱（交叉面片，带场景深度软遮挡）+ 贴地雾层（缓慢漂移的水平雾片），全程序化贴图。
 import * as THREE from 'three';
 
+export function shaftOpacity(base, breathing, scale) {
+  return Math.max(0, base + breathing) * scale;
+}
+
 const VS = [
   'varying vec2 vUv; varying float vDist;',
   'void main() {',
@@ -125,7 +129,7 @@ export function addAtmo(scene, sunDir, depthSrc, opts = {}) {
     m1.add(m2);
     m1.quaternion.copy(q);
     m1.position.set((Math.random() - 0.5) * 46, 4 + Math.random() * 4, (Math.random() - 0.5) * 46);
-    m1.userData = { ox: m1.position.x, oz: m1.position.z, ph: Math.random() * 6.28, sp: 0.08 + Math.random() * 0.12, base: 0.14 * scale };
+    m1.userData = { ox: m1.position.x, oz: m1.position.z, ph: Math.random() * 6.28, sp: 0.08 + Math.random() * 0.12, base: 0.14 };
     m1.layers.set(1);
     m2.layers.set(1);
     group.add(m1);
@@ -169,7 +173,7 @@ export function addAtmo(scene, sunDir, depthSrc, opts = {}) {
         s.position.x = s.userData.ox + Math.sin(s.userData.t + s.userData.ph) * 1.6;
         s.position.z = s.userData.oz + Math.cos(s.userData.t * 0.7 + s.userData.ph) * 1.6;
         const w = 0.10 + 0.07 * Math.sin(s.userData.t * 1.7 + s.userData.ph);
-        s.material.uniforms.uOpacity.value = Math.max(0.02, s.userData.base + w * scale);
+        s.material.uniforms.uOpacity.value = shaftOpacity(s.userData.base, w, scale);
       }
       for (const l of layers) {
         l.userData.t += dt * l.userData.sp;

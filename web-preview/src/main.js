@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { createWorld, stepVertical } from './world.js';
-import { setupForestLook, loadForest } from './forest.js';
+import { setupForestLook, loadForest, FOREST_ATMO_SCALE } from './forest.js';
 import { forestGroundMaterial, groundMaps, barkMaps } from './textures.js';
 import { scatterForest } from './forestDetail.js';
 import { addAtmo } from './atmo.js';
-import { createPostFX } from './postfx.js';
+import { createPostFX, BLOOM_DEFAULTS } from './postfx.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
 import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
@@ -15,8 +16,6 @@ import { createHud, skillIcon, cardPresentation } from './hud.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
 import { loadEnemyVariants, Enemy, ENEMY, TYPES, TYPE_KEYS } from './enemy.js';
-
-const ATMO_SCALE = 0.25;   // 线性空间加色约比 sRGB 亮 4 倍，0.25 与原观感对齐
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -51,7 +50,16 @@ camera.layers.enable(1);            // layer1 = demo 技能特效（闪电/粒�
 camera.layers.enable(2);            // layer2 = 事件特效，故意排除在光柱用的深度通道外
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const roomEnvironment = pmrem.fromScene(new RoomEnvironment(), 0.04);
+scene.environment = roomEnvironment.texture;
+if (useForest) {
+  new RGBELoader().load('/materials/forest_slope_1k.hdr', (hdr) => {
+    const forestEnvironment = pmrem.fromEquirectangular(hdr);
+    scene.environment = forestEnvironment.texture;
+    roomEnvironment.dispose();
+    hdr.dispose();
+  }, undefined, () => console.warn('Forest HDR unavailable; keeping room environment'));
+}
 
 const vfx = createVfx(scene, camera);
 if ('environmentIntensity' in scene) scene.environmentIntensity = 0.55;
@@ -220,12 +228,13 @@ let postfx = null;
 if (useForest) {
   forestLook = setupForestLook(scene, renderer);
   postfx = createPostFX(renderer, scene, camera, {
-    strength: params.has('bs') ? parseFloat(params.get('bs')) : 0.60,
-    threshold: params.has('bt') ? parseFloat(params.get('bt')) : 0.70,
+    strength: params.has('bs') ? parseFloat(params.get('bs')) : BLOOM_DEFAULTS.strength,
+    radius: params.has('br') ? parseFloat(params.get('br')) : BLOOM_DEFAULTS.radius,
+    threshold: params.has('bt') ? parseFloat(params.get('bt')) : BLOOM_DEFAULTS.threshold,
   });
   postfx.setEnabled(params.get('bloom') !== '0');   // ?bloom=0 关掉辉光做对照
   atmo = addAtmo(scene, forestLook.sunDir, params.get('soft') === '0' ? null : postfx.depth,
-    { scale: ATMO_SCALE * (params.has('fogx') ? parseFloat(params.get('fogx')) : 1.0) });
+    { scale: FOREST_ATMO_SCALE * (params.has('fogx') ? parseFloat(params.get('fogx')) : 1.0) });
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）
   loadForest(scene, '/Forest_Morning.glb', (res) => {
     world.addBoxes(res.boxes);

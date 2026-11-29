@@ -5,6 +5,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+export const BLOOM_DEFAULTS = { strength: 0.32, radius: 0.38, threshold: 1.05 };
+
 export function createPostFX(renderer, scene, camera, opts = {}) {
   const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(buf.x, buf.y, {
@@ -23,7 +25,9 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
   };
   const bloom = new UnrealBloomPass(
     new THREE.Vector2(buf.x, buf.y),
-    opts.strength ?? 0.60, opts.radius ?? 0.55, opts.threshold ?? 0.70
+    opts.strength ?? BLOOM_DEFAULTS.strength,
+    opts.radius ?? BLOOM_DEFAULTS.radius,
+    opts.threshold ?? BLOOM_DEFAULTS.threshold
   );
   composer.addPass(bloom);
   composer.addPass(new OutputPass());

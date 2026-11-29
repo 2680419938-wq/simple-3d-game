@@ -33,6 +33,8 @@ function skyDome(sunDir) {
   return m;
 }
 
+export const FOREST_ATMO_SCALE = 0.045;
+
 const MAT_COLOR = {
   Bark: 0x2f2a24, Ground: 0x5f6455, GrassM: 0x6f7c57, BirdSil: 0x0d0f12, Leaf: 0xffffff,
 };
@@ -40,11 +42,11 @@ const MAT_COLOR = {
 export function setupForestLook(scene, renderer) {
   const sunDir = new THREE.Vector3(-0.55, 0.22, -0.8).normalize();  // 低角度晨光（对应 sun_elevation 0.175）
   scene.background = null;
-  scene.fog = new THREE.FogExp2(FOG.getHex(), 0.025);
+  scene.fog = new THREE.FogExp2(FOG.getHex(), 0.014);
   const sky = skyDome(sunDir);
   scene.add(sky);
 
-  const sun = new THREE.DirectionalLight(0xffeccc, 2.35);
+  const sun = new THREE.DirectionalLight(0xffeccc, 2.10);
   sun.position.copy(sunDir).multiplyScalar(60);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -54,9 +56,10 @@ export function setupForestLook(scene, renderer) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const hemi = new THREE.HemisphereLight(0xbcccd8, 0x3c4234, 0.55);
+  const hemi = new THREE.HemisphereLight(0xbcccd8, 0x3c4234, 0.35);
   scene.add(hemi);
-  renderer.toneMappingExposure = 0.94;
+  scene.environmentIntensity = 0.42;
+  renderer.toneMappingExposure = 0.86;
   return {
     sun, sunDir, sky,
     setSunDir(d) {
