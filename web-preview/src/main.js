@@ -8,7 +8,7 @@ import { setupForestLook, loadForest, FOREST_ATMO_SCALE } from './forest.js';
 import { forestGroundMaterial, groundMaps, barkMaps } from './textures.js';
 import { scatterForest } from './forestDetail.js';
 import { addAtmo } from './atmo.js';
-import { createPostFX, BLOOM_DEFAULTS } from './postfx.js';
+import { createPostFX, BLOOM_DEFAULTS, resolveAOEnabled } from './postfx.js';
 import { loadPbrMaps, applyForestMaterials } from './materials.js';
 import { createVegetationUniforms, updateVegetationUniforms } from './vegetation.js';
 import { createVfx } from './vfx.js';
@@ -239,8 +239,13 @@ if (useForest) {
     strength: params.has('bs') ? parseFloat(params.get('bs')) : BLOOM_DEFAULTS.strength,
     radius: params.has('br') ? parseFloat(params.get('br')) : BLOOM_DEFAULTS.radius,
     threshold: params.has('bt') ? parseFloat(params.get('bt')) : BLOOM_DEFAULTS.threshold,
+    ao: resolveAOEnabled(params),
   });
   postfx.setEnabled(params.get('bloom') !== '0');   // ?bloom=0 关掉辉光做对照
+  window.__postfx = {
+    ao: postfx.aoPass.enabled, aoWidth: postfx.aoPass.width, aoHeight: postfx.aoPass.height,
+    passes: postfx.passes.filter(p => p.enabled).map(p => p.constructor.name),
+  };
   atmo = addAtmo(scene, forestLook.sunDir, params.get('soft') === '0' ? null : postfx.depth,
     { scale: FOREST_ATMO_SCALE * (params.has('fogx') ? parseFloat(params.get('fogx')) : 1.0) });
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）

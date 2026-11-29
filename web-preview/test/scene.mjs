@@ -25,3 +25,40 @@ test('atmosphere stays subtle enough to preserve scene contrast', () => {
 test('bloom defaults preserve bright skills without washing the scene', () => {
   assert.deepEqual(postfx.BLOOM_DEFAULTS, { strength: 0.32, radius: 0.38, threshold: 1.05 });
 });
+
+test('GTAO defaults use subtle world-space occlusion', () => {
+  assert.deepEqual(postfx.GTAO_DEFAULTS, { radius: 0.25, distanceExponent: 1, thickness: 1, scale: 1 });
+});
+
+test('AO is enabled by default and ao=0 is the explicit opt-out', () => {
+  assert.equal(postfx.resolveAOEnabled(new URLSearchParams()), true);
+  assert.equal(postfx.resolveAOEnabled(new URLSearchParams('ao=1')), true);
+  assert.equal(postfx.resolveAOEnabled(new URLSearchParams('ao=0')), false);
+});
+
+test('postfx places half-resolution GTAO before bloom and exposes its switch', () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { innerWidth: 1280, innerHeight: 720 };
+  try {
+    const renderer = { getDrawingBufferSize: v => v.set(1280, 720), getPixelRatio: () => 1 };
+    const fx = postfx.createPostFX(renderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+    assert.deepEqual(fx.passes.map(p => p.constructor.name), ['RenderPass', 'GTAOPass', 'UnrealBloomPass', 'OutputPass']);
+    assert.equal(fx.aoPass.width, 640);
+    assert.equal(fx.aoPass.height, 360);
+    assert.equal(fx.aoPass.gtaoMaterial.uniforms.radius.value, 0.25);
+    assert.equal(fx.aoPass.gtaoMaterial.uniforms.distanceExponent.value, 1);
+    assert.equal(fx.aoPass.gtaoMaterial.uniforms.thickness.value, 1);
+    assert.equal(fx.aoPass.gtaoMaterial.uniforms.scale.value, 1);
+    assert.equal(fx.aoPass.enabled, true);
+    fx.setAOEnabled(false);
+    assert.equal(fx.aoPass.enabled, false);
+    fx.setEnabled(false);
+    assert.equal(fx.bloom.enabled, false);
+    assert.equal(fx.aoPass.enabled, false);
+    const off = postfx.createPostFX(renderer, new THREE.Scene(), new THREE.PerspectiveCamera(), { ao: false });
+    assert.equal(off.aoPass.enabled, false);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});

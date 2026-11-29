@@ -2,10 +2,16 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const BLOOM_DEFAULTS = { strength: 0.32, radius: 0.38, threshold: 1.05 };
+export const GTAO_DEFAULTS = { radius: 0.25, distanceExponent: 1, thickness: 1, scale: 1 };
+
+export function resolveAOEnabled(params) {
+  return params.get('ao') !== '0';
+}
 
 export function createPostFX(renderer, scene, camera, opts = {}) {
   const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -23,6 +29,22 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
     info.triangles = r.info.render.triangles;
     info.calls = r.info.render.calls;
   };
+  const aoScale = opts.aoScale ?? 0.5;
+  const aoPass = new GTAOPass(
+    scene, camera,
+    Math.max(1, Math.floor(buf.x * aoScale)), Math.max(1, Math.floor(buf.y * aoScale)),
+    undefined, { ...GTAO_DEFAULTS, samples: 8 },
+  );
+  aoPass.enabled = opts.ao ?? true;
+  // 光柱与技能透明特效不进入 AO 法线/深度通道，避免把雾片当成实体遮挡。
+  const baseAORender = aoPass.render.bind(aoPass);
+  aoPass.render = (r, wb, rb, dt, mask) => {
+    const previousMask = camera.layers.mask;
+    camera.layers.set(0);
+    try { baseAORender(r, wb, rb, dt, mask); }
+    finally { camera.layers.mask = previousMask; }
+  };
+  composer.addPass(aoPass);
   const bloom = new UnrealBloomPass(
     new THREE.Vector2(buf.x, buf.y),
     opts.strength ?? BLOOM_DEFAULTS.strength,
@@ -62,9 +84,17 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
     camera.layers.mask = prevMask;
   }
 
+  function syncAOSize() {
+    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const w = Math.max(1, Math.floor(s.x * aoScale));
+    const h = Math.max(1, Math.floor(s.y * aoScale));
+    if (aoPass.width !== w || aoPass.height !== h) aoPass.setSize(w, h);
+  }
+
   function resize() {
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(window.innerWidth, window.innerHeight);
+    syncAOSize();
     syncSize();
   }
 
@@ -73,8 +103,11 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
   return {
     depth,
     bloom,
+    aoPass,
+    passes: composer.passes,
     info,
     setEnabled(on) { bloom.enabled = on; },
+    setAOEnabled(on) { aoPass.enabled = on; },
     renderDepth,
     render() { composer.render(); },
     resize,
