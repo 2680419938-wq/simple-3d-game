@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { forestBarkMaterial, forestGroundMaterial } from './textures.js';
+import { enhanceVegetationMaterial } from './vegetation.js';
 
 const SKY_TOP = new THREE.Color(0x8fb0c8);
 const SKY_HOR = new THREE.Color(0xdcd8cb);      // 偏暖，和光柱色温对齐（原 0xd7dde0 偏冷）
@@ -101,6 +102,7 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
   loader.load(url, (gltf) => {
     const root = gltf.scene;
     const dropped = [];
+    let vegetationMaterials = 0;
     root.traverse((o) => {
       if (!o.isMesh) return;
       if (o.name === 'Fog' || (o.material && o.material.name === 'MorningFog')) { dropped.push(o); return; }
@@ -138,6 +140,12 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
         const warm = 0.94 + (((h >> 7) % 100) / 100) * 0.16;
         mat.color.setRGB(t * warm, t, t * (1.02 - (warm - 0.94) * 0.5));
       }
+      if (opts.vegetation && (name === 'Leaf' || name === 'GrassM')) {
+        enhanceVegetationMaterial(mat, opts.vegetation, {
+          height: 0, amount: name === 'Leaf' ? 0.55 : 0.8, translucency: 0.24,
+        });
+        vegetationMaterials++;
+      }
       o.material = mat;
       o.userData.forest = true;
       o.userData.forestMaterial = name;
@@ -145,6 +153,6 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
     });
     for (const o of dropped) if (o.parent) o.parent.remove(o);
     scene.add(root);
-    onDone({ root, boxes: trunkBoxes(root) });
+    onDone({ root, boxes: trunkBoxes(root), vegetationMaterials });
   }, undefined, onErr);
 }

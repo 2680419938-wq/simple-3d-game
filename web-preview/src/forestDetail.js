@@ -2,6 +2,8 @@
 // 森林补细节：岩石、蕨草、蘑菇、倒木与树桩、萤火虫。
 // 全部用 InstancedMesh / Points，几十上百个物体只占 8 个 draw call；随机数固定种子，截图可复现。
 import * as THREE from 'three';
+import { enhanceVegetationMaterial } from './vegetation.js';
+import { applyForestMaterials } from './materials.js';
 
 function mulberry(seed) {
   let s = seed >>> 0;
@@ -93,6 +95,8 @@ export function scatterForest(scene, opts = {}) {
   for (const geo of rockGeos) {
     const n = Math.ceil(rockTotal / rockGeos.length);
     const im = new THREE.InstancedMesh(geo, rockMat, n);
+    im.userData.forestMaterial = 'Rock';
+    im.userData.pbrRepeat = 1;
     im.castShadow = true; im.receiveShadow = true;
     for (let i = 0; i < n; i++) {
       const s = spot(3.4, radius, 0.5) || { x: 0, z: -30 };
@@ -114,6 +118,7 @@ export function scatterForest(scene, opts = {}) {
   const tuftMat = new THREE.MeshStandardMaterial({
     color: 0x5d7040, roughness: 0.78, metalness: 0, side: THREE.DoubleSide,
   });
+  if (opts.vegetation) enhanceVegetationMaterial(tuftMat, opts.vegetation, { height: 0.65, amount: 1, translucency: 0.24 });
   const tuftSets = [tuftGeometry(rand), tuftGeometry(rand)];
   for (const geo of tuftSets) {
     const n = 110;
@@ -165,6 +170,8 @@ export function scatterForest(scene, opts = {}) {
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3f33, roughness: 0.95, metalness: 0 });
   const logGeo = new THREE.CylinderGeometry(0.27, 0.32, 2.6 + rand(), 10, 1);
   const logs = new THREE.InstancedMesh(logGeo, woodMat, 7);
+  logs.userData.forestMaterial = 'Bark';
+  logs.userData.pbrRepeat = 1;
   for (let i = 0; i < 7; i++) {
     const s = spot(5.5, radius - 2, 0.9) || { x: 0, z: -30 };
     q.setFromEuler(eul.set(Math.PI / 2, rand() * Math.PI, 0.12 * (rand() - 0.5)));
@@ -179,6 +186,8 @@ export function scatterForest(scene, opts = {}) {
 
   const stumpGeo = new THREE.CylinderGeometry(0.42, 0.52, 0.46, 11, 1);
   const stumps = new THREE.InstancedMesh(stumpGeo, woodMat, 5);
+  stumps.userData.forestMaterial = 'Bark';
+  stumps.userData.pbrRepeat = 1;
   for (let i = 0; i < 5; i++) {
     const s = spot(4.5, radius - 3, 0.9) || { x: 0, z: -30 };
     q.setFromEuler(eul.set(0, rand() * Math.PI * 2, 0));
@@ -212,9 +221,12 @@ export function scatterForest(scene, opts = {}) {
   flies.frustumCulled = false;
   group.add(flies);
 
+  const pbrMaterials = opts.pbrMaps ? applyForestMaterials(group, opts.pbrMaps) : 0;
   let t = 0;
   return {
     group,
+    vegetationMaterials: opts.vegetation ? 1 : 0,
+    pbrMaterials,
     counts: { rocks: rockTotal, tufts: 220, shrooms, logs: 7, stumps: 5, flies: FLIES },
     update(dt) {
       t += dt;

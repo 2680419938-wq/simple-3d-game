@@ -10,6 +10,7 @@ import { scatterForest } from './forestDetail.js';
 import { addAtmo } from './atmo.js';
 import { createPostFX, BLOOM_DEFAULTS } from './postfx.js';
 import { loadPbrMaps, applyForestMaterials } from './materials.js';
+import { createVegetationUniforms, updateVegetationUniforms } from './vegetation.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
 import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
@@ -227,6 +228,8 @@ let forestLook = null;
 let forestRoot = null;
 let pbrMaps = null;
 let forestDetail = null;
+let vegetationUniforms = null;
+let vegetationTime = 0;
 let atmo = null;
 let sunT = 0;
 let postfx = null;
@@ -242,21 +245,34 @@ if (useForest) {
     { scale: FOREST_ATMO_SCALE * (params.has('fogx') ? parseFloat(params.get('fogx')) : 1.0) });
   camera.layers.enable(1);                          // layer1 = 光柱/雾片（深度图里要排除它们）
   if (!params.has('flat')) {
+    vegetationUniforms = createVegetationUniforms(forestLook.sunDir);
+    window.__vegetation = { forest: 0, detail: 0, time: 0, strength: vegetationUniforms.uWindStrength.value };
     loadPbrMaps().then((maps) => {
       pbrMaps = maps;
       const groundCount = applyForestMaterials(ground, maps);
       const forestCount = forestRoot ? applyForestMaterials(forestRoot, maps) : 0;
-      window.__pbr = { loaded: true, ground: groundCount, forest: forestCount };
+      const detailCount = forestDetail ? applyForestMaterials(forestDetail.group, maps) : 0;
+      window.__pbr = { loaded: true, ground: groundCount, forest: forestCount, detail: detailCount };
     }).catch((error) => console.warn('PBR maps unavailable; keeping procedural materials', error));
   }
   loadForest(scene, '/Forest_Morning.glb', (res) => {
     forestRoot = res.root;
     if (pbrMaps) {
       const forestCount = applyForestMaterials(forestRoot, pbrMaps);
-      window.__pbr = { loaded: true, ground: window.__pbr?.ground || 0, forest: forestCount };
+      window.__pbr = { ...window.__pbr, loaded: true, forest: forestCount };
     }
     world.addBoxes(res.boxes);
-    if (!params.has('flat')) forestDetail = scatterForest(scene, { boxes: res.boxes, radius: 26 });   // 岩石/蕨草/蘑菇/倒木/萤火虫
+    if (!params.has('flat')) {
+      forestDetail = scatterForest(scene, {
+        boxes: res.boxes, radius: 26, vegetation: vegetationUniforms, pbrMaps,
+      });   // 岩石/蕨草/蘑菇/倒木/萤火虫
+      if (pbrMaps) window.__pbr = { ...window.__pbr, loaded: true, detail: forestDetail.pbrMaterials };
+    }
+    window.__vegetation = {
+      ...window.__vegetation,
+      forest: res.vegetationMaterials || 0,
+      detail: forestDetail?.vegetationMaterials || 0,
+    };
     window.__forest = { trunks: res.boxes.length };
     const bb = new THREE.Box3().setFromObject(res.root);
     dbg('forest ok: trunks ' + res.boxes.length);
@@ -266,7 +282,8 @@ if (useForest) {
     dbg('trunk w max ' + widths[0].toFixed(2) + ' med ' + widths[Math.floor(widths.length / 2)].toFixed(2));
     dbg('boxes ' + res.boxes.slice(0, 3).map((b) => '[' + ((b.minx + b.maxx) / 2).toFixed(1) + ',' + ((b.minz + b.maxz) / 2).toFixed(1) + ' w' + Math.max(b.maxx - b.minx, b.maxz - b.minz).toFixed(1) + ']').join(' '));
     console.log('forest ready: trunks', res.boxes.length);
-  }, (e) => { dbg('forest ERR ' + (e && e.message)); console.error('forest load failed', e); }, { flat: params.has('flat') });
+  }, (e) => { dbg('forest ERR ' + (e && e.message)); console.error('forest load failed', e); },
+  { flat: params.has('flat'), vegetation: vegetationUniforms });
 }
 
 const glbParam = params.get('glb'); // ?glb=/DragonMan_Std_TPose.glb
@@ -1076,6 +1093,14 @@ function update(dt) {
     forestLook.sun.target.updateMatrixWorld();
     forestLook.sun.shadow.camera.updateProjectionMatrix();
     forestLook.sky.position.copy(camera.position);
+    if (vegetationUniforms) {
+      if (!params.has('still')) vegetationTime += dt;
+      updateVegetationUniforms(vegetationUniforms, vegetationTime, params.get('wind') === '0' ? 0 : 1);
+      if (window.__vegetation) {
+        window.__vegetation.time = vegetationTime;
+        window.__vegetation.strength = vegetationUniforms.uWindStrength.value;
+      }
+    }
     if (forestDetail && !params.has('still')) forestDetail.update(dt);
     if (atmo && !params.has('still')) atmo.update(dt, model.position);   // ?still=1 冻结雾片漂移，便于逐像素对照
     if (!params.has('still')) sunT += dt;
@@ -1086,6 +1111,7 @@ function update(dt) {
       const el = 0.20 + Math.sin(t / 61) * 0.05;
       const d = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
       forestLook.setSunDir(d);
+      if (vegetationUniforms) vegetationUniforms.uSunDirection.value.copy(d);
       if (atmo) atmo.setSunDir(d);
       skills.setSunDir(d);
     }
