@@ -78,6 +78,8 @@ export function applyTerrainRelief(root, options = {}) {
 
 /** Large, non-repeating colour/roughness variation sits above the small tiled soil grains. */
 export function enhanceTerrainLook(material) {
+  if (material.userData.terrainLookEnhanced) return material;
+  material.userData.terrainLookEnhanced = true;
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = function (shader, renderer) {

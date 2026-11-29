@@ -66,30 +66,46 @@ export function applyForestMaterials(root, maps) {
     if (!object.isMesh) return;
     const kind = object.userData.forestMaterial;
     const setName = kind === 'Ground' ? 'ground' : kind === 'Bark' ? 'bark' : kind === 'Rock' ? 'rock' : null;
-    if (!setName || !maps[setName]) return;
+    if (!setName) return;
     const repeat = object.userData.pbrRepeat || 1;
+    if (setName === 'ground') {
+      applyTerrainRelief(object, { displacementMap: maps.ground?.displacementMap, repeat });
+      if (!maps.ground) {
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of list) {
+          if (!material?.isMeshStandardMaterial) continue;
+          material.displacementMap = null;
+          enhanceTerrainLook(material);
+          material.needsUpdate = true;
+        }
+        return;
+      }
+    }
+    if (!maps[setName]) return;
     const cacheKey = `${setName}:${repeat}`;
     if (!cache.has(cacheKey)) cache.set(cacheKey, repeatedMaps(maps[setName], repeat));
     const { displacementMap, ...textures } = cache.get(cacheKey);
-    if (setName === 'ground') applyTerrainRelief(object, { displacementMap, repeat });
     const list = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of list) {
       if (!material || !material.isMeshStandardMaterial) continue;
       Object.assign(material, textures);
+      material.displacementMap = null;
       material.color.setHex(0xffffff);
       material.roughness = 1;
       material.metalness = 0;
       const normalStrength = setName === 'ground' ? 1.15 : setName === 'bark' ? 0.8 : 0.75;
       material.normalScale.set(normalStrength, normalStrength);
       const roughnessFloor = { ground: 0.68, bark: 0.72, rock: 0.65 }[setName];
-      material.onBeforeCompile = shader => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, ${roughnessFloor.toFixed(2)});`,
-        );
-      };
-      material.customProgramCacheKey = () => `forest-pbr-${setName}-${roughnessFloor}`;
-      if (setName === 'ground') enhanceTerrainLook(material);
+      if (setName !== 'ground' || !material.userData.terrainLookEnhanced) {
+        material.onBeforeCompile = shader => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, ${roughnessFloor.toFixed(2)});`,
+          );
+        };
+        material.customProgramCacheKey = () => `forest-pbr-${setName}-${roughnessFloor}`;
+        if (setName === 'ground') enhanceTerrainLook(material);
+      }
       material.needsUpdate = true;
       changed++;
     }

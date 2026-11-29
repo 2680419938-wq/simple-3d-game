@@ -105,3 +105,30 @@ test('forest PBR application preserves non-PBR leaves and sets physical maps', (
   ground.material.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /roughnessFactor = max\(roughnessFactor, 0\.68\);/);
 });
+
+test('ground relief and macro variation survive a Ground048 loading failure', () => {
+  const root = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ color: 0x554b40 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material);
+  ground.userData.forestMaterial = 'Ground';
+  root.add(ground);
+  const changed = materials.applyForestMaterials(root, { ground: null, bark: null, rock: null });
+  assert.equal(changed, 0, 'fallback must not be reported as a PBR material');
+  assert.equal(ground.userData.terrainRelief, true);
+  assert.ok(ground.geometry.attributes.position.count > 4);
+  assert.equal(material.color.getHex(), 0x554b40, 'procedural fallback tint is preserved');
+  assert.equal(material.userData.terrainLookEnhanced, true);
+});
+
+test('PBR application clears stale GPU displacement on ground bark and rock', () => {
+  const root = new THREE.Group();
+  for (const kind of ['Ground', 'Bark', 'Rock']) {
+    const material = new THREE.MeshStandardMaterial();
+    material.displacementMap = new THREE.Texture();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material);
+    mesh.userData.forestMaterial = kind;
+    root.add(mesh);
+  }
+  materials.applyForestMaterials(root, fakeMaps());
+  for (const mesh of root.children) assert.equal(mesh.material.displacementMap, null, mesh.userData.forestMaterial);
+});

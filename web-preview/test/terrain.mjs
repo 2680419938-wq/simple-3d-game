@@ -45,6 +45,7 @@ test('terrain look adds low-frequency world-space variation without green tint',
   let previousCalled = false;
   material.onBeforeCompile = () => { previousCalled = true; };
   terrain.enhanceTerrainLook(material);
+  terrain.enhanceTerrainLook(material);
   const shader = {
     vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
     fragmentShader: '#include <common>\nvoid main() {\n#include <map_fragment>\n#include <roughnessmap_fragment>\n}',
@@ -55,4 +56,6 @@ test('terrain look adds low-frequency world-space variation without green tint',
   assert.match(shader.vertexShader, /vTerrainWorld/);
   assert.match(shader.fragmentShader, /terrainMacro/);
   assert.match(shader.fragmentShader, /diffuseColor\.rgb \*=/);
+  assert.equal((shader.vertexShader.match(/varying vec3 vTerrainWorld;/g) || []).length, 1);
+  assert.equal((shader.fragmentShader.match(/float terrainMacro\(vec2 p\)/g) || []).length, 1);
 });
