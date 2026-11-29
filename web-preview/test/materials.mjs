@@ -38,6 +38,39 @@ test('PBR loader requests nine local maps with correct color spaces', async () =
   }
 });
 
+test('one damaged PBR set falls back independently and disposes its textures', async () => {
+  const original = THREE.TextureLoader.prototype.load;
+  const loaded = [];
+  THREE.TextureLoader.prototype.load = function (url, onLoad, onProgress, onError) {
+    const texture = new THREE.Texture();
+    texture.name = url;
+    texture.disposedForTest = false;
+    texture.dispose = () => { texture.disposedForTest = true; };
+    loaded.push(texture);
+    queueMicrotask(() => {
+      if (url === '/materials/Ground037_NormalGL.jpg') onError?.(new Error('missing map'));
+      else onLoad?.(texture);
+    });
+    return texture;
+  };
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = message => warnings.push(String(message));
+  try {
+    const maps = await materials.loadPbrMaps({});
+    assert.equal(maps.ground, null);
+    assert.ok(maps.bark);
+    assert.ok(maps.rock);
+    for (const texture of loaded.filter(t => t.name.includes('Ground037'))) {
+      assert.equal(texture.disposedForTest, true, texture.name);
+    }
+    assert.equal(warnings.length, 1);
+  } finally {
+    console.warn = originalWarn;
+    THREE.TextureLoader.prototype.load = original;
+  }
+});
+
 test('forest PBR application preserves non-PBR leaves and sets physical maps', () => {
   assert.equal(typeof materials.applyForestMaterials, 'function');
   const root = new THREE.Group();

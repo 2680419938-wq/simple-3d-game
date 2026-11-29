@@ -13,6 +13,24 @@ export function resolveAOEnabled(params) {
   return params.get('ao') !== '0';
 }
 
+/** Hide non-occluders only for GTAO; the beauty and soft-particle depth passes stay unchanged. */
+export function withAOOccluders(scene, render) {
+  const hidden = [];
+  scene.traverse(object => {
+    if (!object.isMesh || !object.visible) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    const occludes = object.userData.aoOccluder !== false && materials.every(material =>
+      material && !material.transparent && material.userData?.aoOccluder !== false
+    );
+    if (!occludes) {
+      object.visible = false;
+      hidden.push(object);
+    }
+  });
+  try { return render(); }
+  finally { for (const object of hidden) object.visible = true; }
+}
+
 export function createPostFX(renderer, scene, camera, opts = {}) {
   const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(buf.x, buf.y, {
@@ -41,7 +59,7 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
   aoPass.render = (r, wb, rb, dt, mask) => {
     const previousMask = camera.layers.mask;
     camera.layers.set(0);
-    try { baseAORender(r, wb, rb, dt, mask); }
+    try { withAOOccluders(scene, () => baseAORender(r, wb, rb, dt, mask)); }
     finally { camera.layers.mask = previousMask; }
   };
   composer.addPass(aoPass);

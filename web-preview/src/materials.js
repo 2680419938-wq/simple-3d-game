@@ -16,11 +16,24 @@ function textureDefaults(texture, srgb) {
 export async function loadPbrMaps(manager = THREE.DefaultLoadingManager) {
   const loader = new THREE.TextureLoader(manager);
   async function loadSet(asset) {
-    const [map, normalMap, roughnessMap] = await Promise.all([
-      loader.loadAsync(`/materials/${asset}_Color.jpg`),
-      loader.loadAsync(`/materials/${asset}_NormalGL.jpg`),
-      loader.loadAsync(`/materials/${asset}_Roughness.jpg`),
+    const load = kind => new Promise((resolve, reject) => {
+      let texture;
+      texture = loader.load(`/materials/${asset}_${kind}.jpg`, resolve, undefined, error => {
+        texture?.dispose();
+        reject(error);
+      });
+    });
+    const results = await Promise.allSettled([
+      load('Color'), load('NormalGL'), load('Roughness'),
     ]);
+    if (results.some(result => result.status === 'rejected')) {
+      for (const result of results) {
+        if (result.status === 'fulfilled') result.value.dispose();
+      }
+      console.warn(`[PBR] ${asset} unavailable; keeping its procedural material.`);
+      return null;
+    }
+    const [map, normalMap, roughnessMap] = results.map(result => result.value);
     textureDefaults(map, true);
     textureDefaults(normalMap, false);
     textureDefaults(roughnessMap, false);

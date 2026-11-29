@@ -8,6 +8,7 @@ import {
   enhanceVegetationMaterial,
 } from '../src/vegetation.js';
 import { scatterForest } from '../src/forestDetail.js';
+import * as vegetationModule from '../src/vegetation.js';
 
 test('shared vegetation uniforms normalize sun and support a zero-wind A/B', () => {
   const uniforms = createVegetationUniforms(new THREE.Vector3(2, 0, 0));
@@ -38,12 +39,26 @@ test('vegetation material adds anchored instanced wind and subtle backlight', ()
   material.onBeforeCompile(shader);
   assert.equal(shader.uniforms.uTime, uniforms.uTime);
   assert.equal(shader.uniforms.uWindStrength, uniforms.uWindStrength);
-  assert.match(shader.vertexShader, /smoothstep\(0\.0, 0\.650, max\(position\.y, 0\.0\)\)/);
+  assert.match(shader.vertexShader, /smoothstep\(0\.000, 0\.650, position\.y\)/);
   assert.match(shader.vertexShader, /instanceMatrix\[3\]\.xyz/);
   assert.match(shader.vertexShader, /transformed\.x \+= vegetationSway/);
   assert.match(shader.vertexShader, /vVegetationNormal/);
   assert.match(shader.fragmentShader, /vegetationBacklight/);
   assert.match(shader.fragmentShader, /reflectedLight\.indirectDiffuse \+= diffuseColor\.rgb \* vegetationBacklight \* 0\.240/);
+});
+
+test('GLB grass uses its local bounds so root vertices stay fixed', () => {
+  assert.equal(typeof vegetationModule.vegetationProfile, 'function');
+  const geometry = new THREE.PlaneGeometry(1, 4);
+  geometry.translate(0, 5, 0); // local y = 3..7, root is not at world zero
+  const profile = vegetationModule.vegetationProfile('GrassM', geometry);
+  assert.equal(profile.base, 3);
+  assert.equal(profile.height, 4);
+  const material = enhanceVegetationMaterial(new THREE.MeshStandardMaterial(), createVegetationUniforms(), profile);
+  const shader = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <defaultnormal_vertex>', fragmentShader: '#include <lights_fragment_end>' };
+  material.onBeforeCompile(shader);
+  assert.match(shader.vertexShader, /smoothstep\(3\.000, 7\.000, position\.y\)/);
+  assert.equal(material.userData.aoOccluder, false);
 });
 
 test('forest detail tags rocks and wood for PBR and enhances only tufts', () => {

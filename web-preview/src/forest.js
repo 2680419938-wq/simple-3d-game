@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { forestBarkMaterial, forestGroundMaterial } from './textures.js';
-import { enhanceVegetationMaterial } from './vegetation.js';
+import { enhanceVegetationMaterial, vegetationProfile } from './vegetation.js';
 
 const SKY_TOP = new THREE.Color(0x8fb0c8);
 const SKY_HOR = new THREE.Color(0xdcd8cb);      // 偏暖，和光柱色温对齐（原 0xd7dde0 偏冷）
@@ -141,9 +141,7 @@ export function loadForest(scene, url, onDone, onErr, opts = {}) {
         mat.color.setRGB(t * warm, t, t * (1.02 - (warm - 0.94) * 0.5));
       }
       if (opts.vegetation && (name === 'Leaf' || name === 'GrassM')) {
-        enhanceVegetationMaterial(mat, opts.vegetation, {
-          height: 0, amount: name === 'Leaf' ? 0.55 : 0.8, translucency: 0.24,
-        });
+        enhanceVegetationMaterial(mat, opts.vegetation, vegetationProfile(name, o.geometry));
         vegetationMaterials++;
       }
       o.material = mat;

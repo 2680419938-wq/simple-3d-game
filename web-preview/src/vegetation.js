@@ -15,10 +15,19 @@ export function updateVegetationUniforms(uniforms, time, strength = 1) {
   uniforms.uWindStrength.value = WIND_STRENGTH * THREE.MathUtils.clamp(strength, 0, 2);
 }
 
+export function vegetationProfile(name, geometry) {
+  if (name !== 'GrassM') return { height: 0, base: 0, amount: 0.55, translucency: 0.24 };
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const base = geometry.boundingBox?.min.y ?? 0;
+  const height = Math.max(0.001, (geometry.boundingBox?.max.y ?? base) - base);
+  return { height, base, amount: 0.8, translucency: 0.24 };
+}
+
 /** Adds one shared, instance-phased wind field and cheap leaf transmission. */
 export function enhanceVegetationMaterial(material, uniforms, options = {}) {
   if (material.userData.vegetationEnhanced) return material;
   const height = options.height ?? 0.65;
+  const base = options.base ?? 0;
   const amount = options.amount ?? 1;
   const translucency = options.translucency ?? 0.24;
   material.side = THREE.DoubleSide;
@@ -28,6 +37,7 @@ export function enhanceVegetationMaterial(material, uniforms, options = {}) {
     material.emissiveIntensity = 0.25;
   }
   material.userData.vegetationEnhanced = true;
+  material.userData.aoOccluder = false;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `
@@ -36,7 +46,7 @@ export function enhanceVegetationMaterial(material, uniforms, options = {}) {
       varying vec3 vVegetationNormal;
     ` + shader.vertexShader;
     const heightWeight = height > 0
-      ? `smoothstep(0.0, ${height.toFixed(3)}, max(position.y, 0.0))`
+      ? `smoothstep(${base.toFixed(3)}, ${(base + height).toFixed(3)}, position.y)`
       : '1.0';
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
@@ -68,7 +78,7 @@ export function enhanceVegetationMaterial(material, uniforms, options = {}) {
       reflectedLight.indirectDiffuse += diffuseColor.rgb * vegetationBacklight * ${translucency.toFixed(3)};
     `);
   };
-  material.customProgramCacheKey = () => `vegetation-${height}-${amount}-${translucency}`;
+  material.customProgramCacheKey = () => `vegetation-${height}-${base}-${amount}-${translucency}`;
   material.needsUpdate = true;
   return material;
 }
