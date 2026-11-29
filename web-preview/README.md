@@ -24,6 +24,40 @@ pnpm dev            # http://localhost:5199
 | `?demo=walk` | 自动前进，输出 WALK 状态 |
 | `?demo=run` | 自动奔跑 |
 | `?lod=1` / `?lod=2` | 装载 LOD1 / LOD2 替换 LOD0 |
+| `?mute=1` | 静音（总线拉到 0，仍会建图） |
+| `?amb=0` | 关掉森林环境音 |
+| `?voice=alan-greeting-01` | 首次点击/按键后播这句 NPC 台词（试听配音） |
+| `?audiotest=1` | 走真实 `play()` 路径并显示读数：ready/state/played/rejected/live/**mp3 加载数**/环境音 |
+
+## 音频：mp3 优先，合成兜底
+
+- 音效原本全部是 `src/audio.js` 里 WebAudio 现场合成的（`SOUNDS` 23 键 + `amb_forest_day/night` 环境音）。
+  现在**同一个 `play(name)` 先找 `public/audio/sfx/<name>.mp3`**：文件在播文件，没导出、404 或解码失败就落回合成，
+  调用方（`main.js`）一行都不用改。
+- 文件由 `D:\ai\建模\audio-gen` 生成（ElevenLabs 免费档音效 + Edge 神经语音配音），导出命令：
+
+  ```
+  cd D:\ai\建模\audio-gen
+  python scripts/export_game_audio.py       # 复制到 web-preview/public/audio
+  python scripts/export_game_audio.py --clean --take 2   # 重来一遍，优先用 take2
+  ```
+
+  当前已导出 **27 条音效 + 24 条台词（3 个 NPC），1.6 MB**，索引在 `public/audio/index.json`。
+- 环境音在首次点击/按键（AudioContext 解锁）时淡入 2.5s 循环播放 `amb_forest_day`（0.18 增益）。
+- NPC 台词：`gameAudio.speak(npc, line)`，line 就是文件名（不含 .mp3）。控制台里可直接试：
+
+  ```js
+  gameAudio.speak('alan', 'alan-greeting-01')   // 守林人·阿岚
+  gameAudio.speak('lu', 'lu-trade-03')          // 拾荒铁匠·老鲁
+  gameAudio.speak('seer', 'seer-death-07')      // 预兆者
+  gameAudio.startAmbience('amb_forest_night', { gain: 0.22 })
+  gameAudio.stopAmbience()
+  gameAudio.stats()                             // { files: {loaded, failed, dead}, ambience, voiceLines, ... }
+  ```
+
+  一条台词同一时刻只响一条（新的会打断上一条），距离衰减与音效同口径。游戏本体还没有 NPC 系统，
+  所以这里只接线到 API 层，等 NPC 落地时直接调。
+- 回归：`node test/audio.mjs`（30 项，含假 AudioContext + 假 fetch 覆盖「文件在/文件 404/未导出」三种路径）。
 
 ## 已验证
 

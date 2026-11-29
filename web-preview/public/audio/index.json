@@ -1,0 +1,221 @@
+{
+  "sfx": {
+    "amb_forest_day": {
+      "file": "sfx/amb_forest_day.mp3",
+      "bytes": 321035,
+      "take": 1
+    },
+    "amb_forest_night": {
+      "file": "sfx/amb_forest_night.mp3",
+      "bytes": 321035,
+      "take": 1
+    },
+    "cast_beam": {
+      "file": "sfx/cast_beam.mp3",
+      "bytes": 17179,
+      "take": 1
+    },
+    "cast_ice": {
+      "file": "sfx/cast_ice.mp3",
+      "bytes": 17179,
+      "take": 1
+    },
+    "cast_phoenix": {
+      "file": "sfx/cast_phoenix.mp3",
+      "bytes": 20105,
+      "take": 1
+    },
+    "cast_singularity": {
+      "file": "sfx/cast_singularity.mp3",
+      "bytes": 18433,
+      "take": 1
+    },
+    "cast_thunder": {
+      "file": "sfx/cast_thunder.mp3",
+      "bytes": 18433,
+      "take": 1
+    },
+    "cast_void": {
+      "file": "sfx/cast_void.mp3",
+      "bytes": 17179,
+      "take": 1
+    },
+    "cast_worldtree": {
+      "file": "sfx/cast_worldtree.mp3",
+      "bytes": 21358,
+      "take": 1
+    },
+    "click": {
+      "file": "sfx/click.mp3",
+      "bytes": 8820,
+      "take": 1
+    },
+    "die": {
+      "file": "sfx/die.mp3",
+      "bytes": 23030,
+      "take": 1
+    },
+    "growl": {
+      "file": "sfx/growl.mp3",
+      "bytes": 15089,
+      "take": 1
+    },
+    "hit": {
+      "file": "sfx/hit.mp3",
+      "bytes": 10492,
+      "take": 1
+    },
+    "hurt": {
+      "file": "sfx/hurt.mp3",
+      "bytes": 10492,
+      "take": 1
+    },
+    "impact_beam": {
+      "file": "sfx/impact_beam.mp3",
+      "bytes": 13835,
+      "take": 1
+    },
+    "impact_ice": {
+      "file": "sfx/impact_ice.mp3",
+      "bytes": 13835,
+      "take": 1
+    },
+    "impact_phoenix": {
+      "file": "sfx/impact_phoenix.mp3",
+      "bytes": 15089,
+      "take": 1
+    },
+    "impact_singularity": {
+      "file": "sfx/impact_singularity.mp3",
+      "bytes": 15089,
+      "take": 1
+    },
+    "impact_thunder": {
+      "file": "sfx/impact_thunder.mp3",
+      "bytes": 17179,
+      "take": 1
+    },
+    "impact_void": {
+      "file": "sfx/impact_void.mp3",
+      "bytes": 15089,
+      "take": 1
+    },
+    "impact_worldtree": {
+      "file": "sfx/impact_worldtree.mp3",
+      "bytes": 15089,
+      "take": 1
+    },
+    "jump": {
+      "file": "sfx/jump.mp3",
+      "bytes": 8820,
+      "take": 1
+    },
+    "land": {
+      "file": "sfx/land.mp3",
+      "bytes": 10492,
+      "take": 1
+    },
+    "levelup": {
+      "file": "sfx/levelup.mp3",
+      "bytes": 21358,
+      "take": 1
+    },
+    "pickup": {
+      "file": "sfx/pickup.mp3",
+      "bytes": 10492,
+      "take": 1
+    },
+    "step": {
+      "file": "sfx/step.mp3",
+      "bytes": 8820,
+      "take": 1
+    },
+    "swing": {
+      "file": "sfx/swing.mp3",
+      "bytes": 8820,
+      "take": 1
+    }
+  },
+  "voice": {
+    "alan": {
+      "alan-combat-05": {
+        "bytes": 29664
+      },
+      "alan-combat-06": {
+        "bytes": 26928
+      },
+      "alan-greeting-01": {
+        "bytes": 32256
+      },
+      "alan-greeting-02": {
+        "bytes": 32400
+      },
+      "alan-lore-07": {
+        "bytes": 31392
+      },
+      "alan-lore-08": {
+        "bytes": 25920
+      },
+      "alan-warning-03": {
+        "bytes": 29376
+      },
+      "alan-warning-04": {
+        "bytes": 29664
+      }
+    },
+    "lu": {
+      "lu-combat-06": {
+        "bytes": 26928
+      },
+      "lu-combat-07": {
+        "bytes": 25200
+      },
+      "lu-greeting-01": {
+        "bytes": 23616
+      },
+      "lu-greeting-02": {
+        "bytes": 27072
+      },
+      "lu-lore-08": {
+        "bytes": 25488
+      },
+      "lu-trade-03": {
+        "bytes": 23328
+      },
+      "lu-trade-04": {
+        "bytes": 24048
+      },
+      "lu-trade-05": {
+        "bytes": 22320
+      }
+    },
+    "seer": {
+      "seer-death-07": {
+        "bytes": 26208
+      },
+      "seer-death-08": {
+        "bytes": 26784
+      },
+      "seer-lore-04": {
+        "bytes": 27072
+      },
+      "seer-lore-05": {
+        "bytes": 27072
+      },
+      "seer-lore-06": {
+        "bytes": 30240
+      },
+      "seer-warning-01": {
+        "bytes": 21888
+      },
+      "seer-warning-02": {
+        "bytes": 21888
+      },
+      "seer-warning-03": {
+        "bytes": 26496
+      }
+    }
+  },
+  "take": 1,
+  "bytes": 1657114
+}

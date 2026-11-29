@@ -558,9 +558,20 @@ const skills = createSkills({
 skills.resize(window.innerWidth, window.innerHeight);
 let skillFrozen = false;
 
-// ---- 音效：全部现场合成（src/audio.js），首次点击/按键时才建 AudioContext（浏览器自动播放策略）----
+// ---- 音效：public/audio 下的 mp3 优先，缺文件时回落 src/audio.js 的程序化合成 ----
+// 首次点击/按键才建 AudioContext（浏览器自动播放策略），同时也是下载音频的时机。
 const audio = createAudio({ muted: params.get('mute') === '1' });
-function resumeAudio() { audio.resume(); }
+window.gameAudio = audio;                       // 控制台可用：gameAudio.speak('alan','alan-greeting-01')
+const voiceParam = params.get('voice');         // ?voice=alan-greeting-01 首次交互后试听一句台词
+let audioStarted = false;
+function resumeAudio() {
+  audio.resume();
+  if (audioStarted) return;
+  audioStarted = true;
+  audio.preload(['click', 'jump', 'land', 'step', 'hit', 'hurt', 'die', 'swing', 'pickup', 'levelup', 'cast_ice', 'cast_thunder']);
+  if (params.get('amb') !== '0') audio.startAmbience('amb_forest_day', { gain: 0.18, fade: 2.5 });
+  if (voiceParam) audio.speak(voiceParam.split('-')[0], voiceParam);
+}
 addEventListener('pointerdown', resumeAudio, { once: true });
 addEventListener('keydown', resumeAudio, { once: true });
 if (params.has('audioprobe')) {
@@ -584,12 +595,14 @@ if (params.has('audiotest')) {
   // ?audiotest=1：走真实的 createAudio().play() 路径，把「是否真的建了图 / 被节流几次」打出来
   audio.resume();
   for (const n of ['jump', 'land', 'hit', 'cast_ice', 'impact_thunder', 'pickup']) audio.play(n, { dist: 0, pan: 0 });
+  audio.preload();
   const d = document.createElement('div');
   d.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:30;font:12px/1.5 ui-monospace,monospace;color:#ffe9a8;background:rgba(8,12,18,.82);padding:6px 9px;border-radius:6px;pointer-events:none';
   document.body.appendChild(d);
   setTimeout(() => {
     const s = audio.stats();
-    d.textContent = 'audiotest  ready=' + s.ready + '  state=' + s.state + '  played=' + s.played + '  rejected=' + s.rejected + '  live=' + s.live;
+    d.textContent = 'audiotest  ready=' + s.ready + '  state=' + s.state + '  played=' + s.played + '  rejected=' + s.rejected +
+      '  live=' + s.live + '  mp3=' + s.files.loaded + '/' + (s.files.loaded + s.files.failed) + '  amb=' + (s.ambience || '-');
   }, 600);
 }
 

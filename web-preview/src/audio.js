@@ -52,6 +52,13 @@ export function panFor(dx) { return Math.max(-1, Math.min(1, dx / 12)); }
 /** 同名音效最多同时几只，防止一屏僵尸同时倒地糊成噪音 */
 export const VOICES = { land: 2, hit: 4, growl: 3, die: 4, step: 2, pickup: 3 };
 
+// ---- 真实音频层：audio-gen 生成 → public/audio（导出见 audio-gen/README.md）----
+// 有对应 mp3 就播文件；没导出、404 或解码失败时自动落回上面的程序化合成。
+export const FILE_BASE = '/audio/sfx/';     // 音效与 20 秒环境音 amb_* 放在同一层目录
+export const VOICE_BASE = '/audio/voice/';  // NPC 台词：/audio/voice/<npc>/<line-id>.mp3
+export function fileFor(name) { return SOUNDS[name] ? FILE_BASE + name + '.mp3' : null; }
+export function voiceFileFor(npc, line) { return npc && line ? VOICE_BASE + npc + '/' + line + '.mp3' : null; }
+
 function noiseBuffer(ctx, seconds = 2) {
   const n = Math.floor(ctx.sampleRate * seconds);
   const buf = ctx.createBuffer(1, n, ctx.sampleRate);
@@ -219,6 +226,15 @@ export function createAudio(opts = {}) {
   const live = new Map();            // name -> 正在响的个数
   const lastAt = new Map();
   let played = 0, rejected = 0;      // ?audiotest=1 的读数：真正发声的次数 / 被节流挡掉的次数
+  const useFiles = opts.files !== false;
+  const base = opts.baseUrl ?? '';
+  const buffers = new Map();         // name -> AudioBuffer（音效 + 环境音）
+  const pending = new Map();         // name -> 正在下载/解码的 Promise
+  const dead = new Set();            // 404 或解码失败的 name：本次会话不再重试
+  const voices = new Map();          // 'npc/line' -> AudioBuffer（台词）
+  let fileFailed = 0, voiceFailed = 0;
+  let amb = null;                    // { name, src, gain }
+  let curVoice = null;
 
   function ensure() {
     if (ctx || !AC) return ctx;
@@ -252,8 +268,23 @@ export function createAudio(opts = {}) {
     if (c.state === 'suspended') c.resume();
     const now = c.currentTime;
     if (!canPlay(name, now)) { rejected++; return false; }
+    const b = buffers.get(name);
+    const dur = b ? b.duration : SOUNDS[name].dur;
+    if (b) playBuffer(c, name, b, o);
+    else {
+      playSynth(c, name, o, now + 0.005);
+      if (useFiles) loadFile(name);      // 第一次先用合成顶上，播完这条文件也就位了
+    }
+    live.set(name, (live.get(name) || 0) + 1);
+    lastAt.set(name, now);
+    setTimeout(() => live.set(name, Math.max(0, (live.get(name) || 1) - 1)), dur * 1000 + 80);
+    played++;
+    return true;
+  }
+
+  /** 合成声部：opts { dist, pan, rate }，返回末端节点 */
+  function playSynth(c, name, o, t) {
     const meta = SOUNDS[name];
-    const t = now + 0.005;
     const v = voice(c, name, t, buf);
     const gain = c.createGain();
     gain.gain.value = meta.gain * attenuation(o.dist ?? 0);
@@ -269,10 +300,136 @@ export function createAudio(opts = {}) {
       // 简化：整体音高由 voice 内部决定，外部速率只改总线增益（避免重建整条链）
       gain.gain.value *= Math.min(1, Math.max(0.4, o.rate));
     }
-    live.set(name, (live.get(name) || 0) + 1);
-    lastAt.set(name, now);
-    setTimeout(() => live.set(name, Math.max(0, (live.get(name) || 1) - 1)), meta.dur * 1000 + 80);
-    played++;
+    return tail;
+  }
+
+  /** mp3 声部：距离衰减/声像口径与合成一致，倍速走 playbackRate */
+  function playBuffer(c, name, b, o) {
+    const src = c.createBufferSource();
+    src.buffer = b;
+    if (o.rate && o.rate !== 1) src.playbackRate.value = Math.min(2, Math.max(0.5, o.rate));
+    const gain = c.createGain();
+    gain.gain.value = SOUNDS[name].gain * attenuation(o.dist ?? 0);
+    let tail = src;
+    if (o.pan !== undefined && c.createStereoPanner) {
+      const p = c.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, o.pan));
+      src.connect(p);
+      tail = p;
+    }
+    tail.connect(gain).connect(master);
+    src.start();
+    return src;
+  }
+
+  /** decodeAudioData 两种签名（回调 / Promise）都吃 */
+  function decoded(c, ab) {
+    return new Promise((res, rej) => {
+      const p = c.decodeAudioData(ab, res, rej);
+      if (p && typeof p.then === 'function') p.then(res, rej);
+    });
+  }
+
+  function fetchAudio(url) {
+    if (typeof fetch !== 'function') return Promise.reject(new Error('no fetch'));
+    return fetch(url).then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    });
+  }
+
+  /** 加载一个音效/环境音文件（同名只下一次），失败记 dead 并回落到合成 */
+  function loadFile(name) {
+    if (!useFiles || dead.has(name)) return Promise.resolve(null);
+    if (buffers.has(name)) return Promise.resolve(buffers.get(name));
+    if (pending.has(name)) return pending.get(name);
+    const c = ensure();
+    if (!c) return Promise.resolve(null);
+    const p = fetchAudio(base + FILE_BASE + name + '.mp3')
+      .then((ab) => decoded(c, ab))
+      .then((b) => { buffers.set(name, b); pending.delete(name); return b; })
+      .catch(() => { dead.add(name); fileFailed++; pending.delete(name); return null; });
+    pending.set(name, p);
+    return p;
+  }
+
+  function preload(names) { return Promise.all((names || Object.keys(SOUNDS)).map(loadFile)); }
+
+  /** 环境音：同一个目录下的 amb_* 循环播放，带淡入 */
+  async function startAmbience(name = 'amb_forest_day', o = {}) {
+    if (!useFiles) return false;
+    const c = ensure();
+    if (!c) return false;
+    if (c.state === 'suspended') c.resume();
+    stopAmbience(0);
+    const b = await loadFile(name);
+    if (!b) return false;
+    const src = c.createBufferSource();
+    src.buffer = b;
+    src.loop = true;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.linearRampToValueAtTime(o.gain ?? 0.2, c.currentTime + (o.fade ?? 1.5));
+    src.connect(g).connect(master);
+    src.start();
+    amb = { name, src, gain: g };
+    return true;
+  }
+
+  function stopAmbience(fade = 0.8) {
+    if (!amb) return false;
+    const { src, gain } = amb;
+    const c = ctx;
+    amb = null;
+    try {
+      if (c) {
+        gain.gain.cancelScheduledValues(c.currentTime);
+        gain.gain.setValueAtTime(gain.gain.value, c.currentTime);
+        gain.gain.linearRampToValueAtTime(0.0001, c.currentTime + fade);
+        src.stop(c.currentTime + fade + 0.05);
+      } else src.stop();
+    } catch (e) { /* 已经停了 */ }
+    return true;
+  }
+
+  /** NPC 台词：line 就是文件名（不含 .mp3），例如 'alan-greeting-01' */
+  async function speak(npc, line, o = {}) {
+    if (!useFiles || muted || !npc || !line) return false;
+    const c = ensure();
+    if (!c) return false;
+    if (c.state === 'suspended') c.resume();
+    const key = npc + '/' + line;
+    let b = voices.get(key);
+    if (!b) {
+      try {
+        const ab = await fetchAudio(base + VOICE_BASE + npc + '/' + line + '.mp3');
+        b = await decoded(c, ab);
+        voices.set(key, b);
+      } catch (e) { voiceFailed++; return false; }
+    }
+    stopVoice();
+    const src = c.createBufferSource();
+    src.buffer = b;
+    const gain = c.createGain();
+    gain.gain.value = (o.gain ?? 1) * attenuation(o.dist ?? 0);
+    let tail = src;
+    if (o.pan !== undefined && c.createStereoPanner) {
+      const p = c.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, o.pan));
+      src.connect(p);
+      tail = p;
+    }
+    tail.connect(gain).connect(master);
+    src.start();
+    curVoice = src;
+    return true;
+  }
+
+  function stopVoice() {
+    if (!curVoice) return false;
+    const src = curVoice;
+    curVoice = null;
+    try { src.stop(); } catch (e) { /* 已经停了 */ }
     return true;
   }
 
@@ -287,9 +444,17 @@ export function createAudio(opts = {}) {
   function stats() {
     let sum = 0;
     for (const v of live.values()) sum += v;
-    return { ready: !!ctx, state: ctx ? ctx.state : 'none', played, rejected, live: sum };
+    return {
+      ready: !!ctx, state: ctx ? ctx.state : 'none', played, rejected, live: sum,
+      files: { loaded: buffers.size, failed: fileFailed, pending: pending.size, dead: dead.size },
+      ambience: amb ? amb.name : null, voiceLines: voices.size, voiceFailed,
+    };
   }
-  return { play, setMuted, resume, getTime, stats, get muted() { return muted; }, get ready() { return !!ctx; } };
+  return {
+    play, setMuted, resume, getTime, stats, preload, loadFile, startAmbience, stopAmbience, speak, stopVoice,
+    get muted() { return muted; },
+    get ready() { return !!ctx; },
+  };
 }
 
 /** 离线渲染（浏览器里用 OfflineAudioContext）——给 ?audioprobe=1 出数值证据，node 下用注入的 ctx 工厂 */
