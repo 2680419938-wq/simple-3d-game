@@ -45,12 +45,50 @@ export const BALANCE = {
     singularity: 3.2, worldtree: 3.0, snare: 2.8, glacier: 2.4, meteor: 3.6,
   },
   hpBase: 44,        // 第 1 波僵尸血量（低于冰枪 60 → 起手一击必杀）
-  hpGrowth: 1.13,    // 每波血量乘数
   killHeal: 2,       // 每次击杀回血
   levelHeal: 0.2,    // 每级回血（占最大生命比例）
   pickupHeal: 8,     // 地面回血道具的恢复量
   pickupXp: 2,       // 地面经验道具给的经验（1 击杀 = 1）
 };
+
+
+/**
+ * 波次表：前 10 波手调。原来只有一条 hpBase × 1.13^(w-1) 的指数曲线，
+ * 第 8 波就 104 血、第 15 波 264 血，而技能伤害涨得慢，后期变成纯消耗。
+ * 10 波之后每波 +6% 血量、+0.03 伤害、每 5 波一个首领。
+ */
+export const WAVES = [
+  { count: 2, hp: 1.00, dmg: 1.00 },
+  { count: 3, hp: 1.15, dmg: 1.04 },
+  { count: 3, hp: 1.32, dmg: 1.08 },
+  { count: 4, hp: 1.50, dmg: 1.12 },
+  { count: 4, hp: 1.70, dmg: 1.20, boss: true },
+  { count: 5, hp: 1.90, dmg: 1.24 },
+  { count: 5, hp: 2.10, dmg: 1.30 },
+  { count: 6, hp: 2.30, dmg: 1.36 },
+  { count: 6, hp: 2.50, dmg: 1.42 },
+  { count: 7, hp: 2.70, dmg: 1.50, boss: true },
+];
+
+/** 首领：血量 × 体型系数（brute 2.3）× 4.5，拆招靠走位而不是站桩硬扛。 */
+export const BOSS = { hp: 4.5, scale: 1.25, speed: 0.8, dmg: 1.6, radius: 1.35, heal: 0.25 };
+
+/** 第 wave 波（1 起）的配置；越界时按 10 波之后的小步增长外推。 */
+export function wavePlan(wave) {
+  const w = Math.max(1, Math.floor(Number.isFinite(wave) ? wave : 1));
+  if (w <= WAVES.length) {
+    const e = WAVES[w - 1];
+    return { wave: w, count: e.count, hpMul: e.hp, dmgMul: e.dmg, boss: Boolean(e.boss) };
+  }
+  const over = w - WAVES.length;
+  return {
+    wave: w,
+    count: WAVES[WAVES.length - 1].count,
+    hpMul: Math.min(9, 2.70 * Math.pow(1.06, over)),
+    dmgMul: Math.min(2.2, 1.50 + 0.03 * over),
+    boss: w % 5 === 0,
+  };
+}
 
 export const CARD = {
   damage: 0.25,          // 单技能：每张 +25%

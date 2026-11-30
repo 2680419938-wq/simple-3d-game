@@ -223,18 +223,20 @@ export class Enemy {
     const t = assets.type || TYPES.walker;
     this.key = assets.key || 'walker';
     this.bodyType = t;
+    const mul = opts.mul || {};          // 首领/波次倍率：伤害与速度按波次涨，体型不变
+    this.boss = Boolean(opts.boss);
     // 逐只一份，碰撞半径 / 伤害 / 移动速度都按体型走（main.js 里的攻击判定也读它）
     this.stats = {
-      walk: ENEMY.walkSpeed * t.walk,
-      run: ENEMY.runSpeed * t.run,
-      dmg: ENEMY.dmg * t.dmg,
-      radius: ENEMY.radius * t.radius,
-      reach: ENEMY.reach * t.radius,
+      walk: ENEMY.walkSpeed * t.walk * (mul.walk ?? 1),
+      run: ENEMY.runSpeed * t.run * (mul.run ?? 1),
+      dmg: ENEMY.dmg * t.dmg * (mul.dmg ?? 1),
+      radius: ENEMY.radius * t.radius * (mul.radius ?? 1),
+      reach: ENEMY.reach * t.radius * (mul.radius ?? 1),
       sight: ENEMY.sight,
       attackCD: ENEMY.attackCD,
     };
     this.root = cloneSkinned(assets.proto);
-    const norm = assets.height > 0.2 ? (t.height ?? assets.height) / assets.height : 1;   // 归一化到目标身高
+    const norm = assets.height > 0.2 ? ((t.height ?? assets.height) * (opts.heightMul ?? 1)) / assets.height : 1;   // 归一化到目标身高
     this.root.scale.setScalar((assets.scale ?? CM) * norm);
     this.root.position.set(opts.x, opts.y || 0, opts.z);
     this.root.traverse((o) => {

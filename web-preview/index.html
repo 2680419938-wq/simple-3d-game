@@ -45,6 +45,25 @@
 @keyframes pulse{50%{opacity:.4;filter:drop-shadow(0 0 8px var(--acid))}}@keyframes scan{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
 @media(max-width:900px){#brand{left:auto;right:24px;transform:none}#keys{display:none}#vitals{width:240px;left:14px;bottom:16px}#mission{left:14px;top:14px;width:224px}#skillbar{left:auto;right:14px;bottom:16px;transform:none;gap:4px;padding:9px}.skill-slot{width:56px}.skill-ring{width:45px;height:45px}.skill-icon{inset:8px}}
 @media(max-width:650px){#brand{display:none}#mission{transform:scale(.86);transform-origin:top left}#vitals{bottom:105px;width:230px}#skillbar{left:50%;right:auto;transform:translateX(-50%)}.evolution-head{margin-bottom:14px}.evolution-symbol{display:none}#cardtitle{font-size:24px}#cardrow{grid-template-columns:1fr;max-height:62vh;overflow:auto;gap:10px}#cards .card{height:145px;padding:16px 18px}.card-icon{width:48px;height:48px;margin:12px 0 8px}.card-icon svg{width:32px;height:32px}#cards .card b{font-size:15px}#cards .card i{margin-top:5px}.card-pick{left:auto;right:18px;bottom:14px}}
+
+#boss{display:none;position:fixed;z-index:6;left:50%;top:84px;transform:translateX(-50%);width:min(520px,70vw);padding:10px 16px 12px;pointer-events:none;border-color:rgba(255,120,96,.32)}
+.boss-active #boss{display:block}
+#boss .bar-label{margin:0 0 6px}#boss .bar-label span{letter-spacing:2.2px;color:#d99a8a}#boss .bar-label span b{color:#ffd3c6;font-weight:500;letter-spacing:1.5px}#boss .bar-label> b{color:#ffd3c6}
+#boss .bar{height:7px;background:rgba(122,40,30,.4)}#boss .bar-fill{background:linear-gradient(90deg,#7d2318,#ff6a4d);box-shadow:0 0 14px rgba(255,96,70,.45)}
+#over{display:none;position:fixed;inset:0;z-index:21;background:radial-gradient(circle at 50% 45%,rgba(46,13,10,.55),rgba(1,3,3,.95));backdrop-filter:blur(9px);align-items:center;justify-content:center;padding:30px;pointer-events:auto}
+#over.show{display:flex}
+#over .over-card{width:min(600px,92vw);padding:26px 30px 22px;background:linear-gradient(155deg,rgba(34,19,16,.97),rgba(6,7,7,.98));border:1px solid rgba(255,120,96,.26);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.over-head{display:flex;align-items:center;gap:14px;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid rgba(255,140,120,.18)}
+.over-head h2{margin:0;font-size:26px;font-weight:300;letter-spacing:8px;color:#ffd7cc}
+.over-head em{font-style:normal;font-size:9px;letter-spacing:2.4px;color:#b97363}
+#over-grade{margin-left:auto;font-size:42px;line-height:1;font-weight:300;color:#ff8f74;text-shadow:0 0 26px rgba(255,110,80,.35)}
+#over-rows{display:grid;grid-template-columns:1fr 1fr;gap:10px 24px}
+.over-row{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;letter-spacing:1px;color:#8f9a92;border-bottom:1px dashed rgba(150,170,158,.14);padding-bottom:5px}
+.over-row b{font-size:13px;font-weight:500;color:#e7f0e6;font-variant-numeric:tabular-nums}
+#over-skills{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-top:18px}
+.over-skill{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:#a8b9ae;padding:5px 9px;background:rgba(120,160,135,.06);border-left:2px solid var(--acid)}
+.over-skill i{font-style:normal;color:#7d9186;white-space:nowrap}
+#over-hint{margin-top:22px;text-align:center;font-size:9px;letter-spacing:2px;color:#7f9689}#over-hint b{color:var(--acid);border:1px solid #465c4e;padding:2px 6px;margin:0 4px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -62,6 +81,7 @@
 </section>
 <div id="reticle"><i></i><i></i></div>
 <div id="down-indicator">组织信号中断 // 重构中</div>
+<section id="boss" class="hud-panel"><div class="bar-label"><span>BOSS // <b id="boss-name">变异体 · 首领</b></span><b id="boss-hp">0 / 0</b></div><div class="bar"><i id="boss-fill" class="bar-fill"></i></div></section>
 <section id="vitals" class="hud-panel">
   <div class="identity"><div class="level-hex"><span id="level-value">01</span></div><div class="identity-copy"><strong>XENO</strong><small>ALIEN / ADAPTIVE ORGANISM</small></div><div class="biomass"><b id="biomass-value">0</b><span>道具</span></div></div>
   <div class="hp"><div class="bar-label"><span>生命体征 // VITALS</span><b><span id="hp-value">100</span> <em>/ <span id="hp-max">100</span></em></b></div><div class="bar"><i id="hp-fill" class="bar-fill"></i></div></div>
@@ -78,6 +98,14 @@
   <div class="evolution-head"><div class="evolution-symbol"><svg viewBox="0 0 58 66"><path d="M29 2 54 16v34L29 64 4 50V16L29 2Z"/><path d="M18 12c0 15 22 26 22 42M40 12C40 27 18 38 18 54M19 17h20M17 27h24M17 40h24M19 49h20"/></svg></div><div><span id="cardtag">GENOME SEQUENCE READY</span><h2 id="cardtitle">进化选择</h2><p class="evolution-sub">选择一种适应性突变 · 时间已冻结</p></div></div>
   <div id="cardrow"><button class="card"></button><button class="card"></button><button class="card"></button></div>
   <div id="cardhint">按 <b>1</b> <b>2</b> <b>3</b> 或点击卡牌完成基因注入</div>
+</section>
+<section id="over">
+<div class="over-card">
+<div class="over-head"><h2 id="over-title">信号丢失</h2><em>RUN TERMINATED</em><div id="over-grade">D</div></div>
+<div id="over-rows"></div>
+<div id="over-skills"></div>
+<div id="over-hint">按 <b>R</b> 重新投放 · 点击任意处也可重开</div>
+</div>
 </section>
 <div id="loading"><div class="loader-glyph"><svg viewBox="0 0 58 66"><path d="M29 2 54 16v34L29 64 4 50V16L29 2Z"/><path d="m18 17 11 12 11-12M18 49l11-12 11 12M29 3v16M29 39v23"/></svg></div><strong>正在唤醒异形</strong><span>ESTABLISHING NEURAL LINK</span><div class="load-track"><i></i></div></div>
 <div id="hud" class="debug-only"><div id="state"></div><div id="stat"></div><div id="frame"></div></div>

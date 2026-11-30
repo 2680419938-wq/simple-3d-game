@@ -13,8 +13,8 @@ import { loadPbrMaps, applyForestMaterials } from './materials.js';
 import { createVegetationUniforms, updateVegetationUniforms } from './vegetation.js';
 import { createVfx } from './vfx.js';
 import { createSkills } from './skills.js';
-import { Progression, SKILL_META, POOL, RANGE, BALANCE, cardText } from './progression.js';
-import { createHud, skillIcon, cardPresentation } from './hud.js';
+import { Progression, SKILL_META, POOL, RANGE, BALANCE, BOSS, wavePlan, cardText } from './progression.js';
+import { createHud, skillIcon, cardPresentation, runSummary } from './hud.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
 import { loadEnemyVariants, Enemy, ENEMY, TYPES, TYPE_KEYS } from './enemy.js';
@@ -434,7 +434,12 @@ const SPAWNS = [[4.4, 3.2], [-4.6, 2.8], [1.2, -5.4], [-3.4, -4.8], [5.8, -1.2],
 if (params.has('foe')) params.get('foe').split(';').forEach((s, i) => { const p = s.split(',').map(Number); if (p.length === 2 && !p.some(Number.isNaN)) SPAWNS[i % SPAWNS.length] = p; });
 const enemies = [];
 let enemyVariants = null, wave = 0, waveT = 0;
-let hp = 100, hpMax = 100, hurtT = 0, downT = 0, hurtAnimT = 0;
+const waveStart = params.has('wave') ? Math.max(1, parseInt(params.get('wave'), 10) || 1) : 1;
+const dieAt = params.has('die') ? Math.max(0, parseFloat(params.get('die')) || 0) : -1;   // ?die=<秒> 到点自动死亡（截图结算面板）
+let ffLeft = params.has('ff') ? Math.max(0, parseFloat(params.get('ff')) || 0) : 0;     // ?ff=<秒> 开局快进：无头截图只推进 0.1 s，拍不出累计过程   // ?wave=7 直接从第 7 波起
+let hp = 100, hpMax = 100, hurtT = 0, hurtAnimT = 0;   // downT 已随「归零回原点」一起移除：现在归零就是结算
+let gameOver = false;
+const runStats = { kills: 0, dmg: 0 };     // 一局的统计：结算面板 + 首领击杀奖励都读它
 let atkT = 0, atkHit = false, atkCD = 0, atkTotal = 0;   // atkTotal = 本次挥击总时长（有片段用片段长，?noatk 用旧版 0.44 s）
 
 // ---- 成长：等级 / 4 个技能槽 / 升级抽卡 ----
@@ -448,7 +453,7 @@ const cardRowEl = document.getElementById('cardrow');
 const cardTagEl = document.getElementById('cardtag');
 
 function openCards() {
-  if (cardQueue <= 0) return;
+  if (gameOver || cardQueue <= 0) return;
   cardOpen = true;
   cardChoices = prog.rollCards(3);
   if (!cardsEl) return;
@@ -502,6 +507,17 @@ function gainXp(kills = 1) {
   addXp(kills);
 }
 
+/** 统一击杀出口：统计、经验，首领额外给一张必得强化卡 + 回血。 */
+function onEnemyKilled(e) {
+  runStats.kills++;
+  gainXp(1);
+  if (!e || !e.boss) return;
+  hp = Math.min(hpMax, hp + hpMax * BOSS.heal);
+  cardQueue += 1;
+  audio.play('levelup');
+  if (!cardOpen) openCards();
+}
+
 /** L 键：直接升一级并弹卡；K 键：免费解锁下一个技能（试玩用，不计击杀）。 */
 function levelUpByKey() {
   audio.play('levelup');
@@ -544,11 +560,12 @@ const skills = createSkills({
   scene, camera,
   getEnemies: () => enemies,
   radiusOf: (e) => e?.stats?.radius ?? ENEMY.radius,   // 三种体型碰撞半径不同
-  onHit: (e, killed, element) => {
+  onHit: (e, killed, element, dmg) => {
     const sp = spatial(e.root.position.x, e.root.position.z);
+    runStats.dmg += dmg || 0;
     vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.55);
     audio.play(impactSound(element), sp);
-    if (killed) { audio.play('die', sp); gainXp(1); }
+    if (killed) { audio.play('die', sp); onEnemyKilled(e); }
   },
   world: {   // 同一发技能也砸场景：wood 箱 / 爆炸桶
     sphere: (x, z, r, dmg) => handleWorldHits(world.damageAt(x, z, r, dmg)),
@@ -615,7 +632,7 @@ function spatial(x, z) {
 
 function castSkill(element, force = false) {
   if (!model || cardOpen) return null;
-  if (!force && (!grounded || crouched || downT > 0 || hurtAnimT > 0)) return null;
+  if (!force && (!grounded || crouched || hurtAnimT > 0)) return null;
   const dir = new THREE.Vector3(Math.sin(modelYaw), 0, Math.cos(modelYaw));
   const dist = params.has('reach') ? parseFloat(params.get('reach')) : (RANGE[element] ?? 12);
   skills.setBaseDamage(BALANCE.damage);
@@ -645,27 +662,50 @@ function pickType() {
 
 function spawnWave() {
   if (!enemyVariants) return;
-  const n = params.has('foes') ? parseInt(params.get('foes'), 10) : Math.min(2 + wave, 8);   // ?foes=1 截图只摆一只
-  const hpWave = BALANCE.hpBase * Math.pow(BALANCE.hpGrowth, wave - 1);   // 第 1 波 44，每波 ×1.13
+  const w = wave + 1;
+  const plan = wavePlan(w);                                     // 只数 / 血量 / 伤害都来自波次表
+  const n = params.has('foes') ? parseInt(params.get('foes'), 10) : plan.count;   // ?foes=1 截图只摆一只
+  const hpWave = BALANCE.hpBase * plan.hpMul;                   // 第 1 波 44，第 5 波 75，第 10 波 119
   // ?etyset=walker,runner,brute 按顺序指定这一波每只的体型（截图比身高用）
   const set = (params.get('etyset') || '').split(',').filter((k) => TYPE_KEYS.includes(k));
   for (let i = 0; i < n; i++) {
-    const [sx, sz] = SPAWNS[(wave * 2 + i) % SPAWNS.length];
+    const [sx, sz] = SPAWNS[(w * 2 + i) % SPAWNS.length];
     const key = set.length ? set[i % set.length] : pickType();
     const t = TYPES[key];
-    const e = new Enemy(enemyVariants[key], { x: sx, y: world.groundAt(sx, sz, 3), z: sz, hp: hpWave * t.hp });
+    const e = new Enemy(enemyVariants[key], {
+      x: sx, y: world.groundAt(sx, sz, 3), z: sz, hp: hpWave * t.hp,
+      mul: { dmg: plan.dmgMul },
+    });
     scene.add(e.root);
     enemies.push(e);
   }
-  wave++;
+  const isBoss = (plan.boss || params.has('boss')) && !params.has('noboss');
+  if (isBoss) {
+    const key = TYPE_KEYS.includes(params.get('bosstype')) ? params.get('bosstype') : 'brute';
+    const t = TYPES[key];
+    const [sx, sz] = SPAWNS[(w * 2 + 5) % SPAWNS.length];
+    const e = new Enemy(enemyVariants[key], {
+      x: sx, y: world.groundAt(sx, sz, 3), z: sz,
+      hp: hpWave * t.hp * BOSS.hp, boss: true, heightMul: BOSS.scale,
+      mul: { dmg: plan.dmgMul * BOSS.dmg, radius: BOSS.radius, walk: BOSS.speed, run: BOSS.speed },
+    });
+    scene.add(e.root);
+    enemies.push(e);
+    dbg('BOSS wave ' + w + ' hp ' + Math.round(e.hpMax));
+  }
+  wave = w;
 }
 
 loadEnemyVariants()
-  .then((a) => { enemyVariants = a; spawnWave(); })
+  .then((a) => {
+    enemyVariants = a;
+    if (wave === 0) wave = waveStart - 1;   // ?wave=N 开局就落在第 N 波
+    spawnWave();
+  })
   .catch((e) => { console.error('enemy load failed', e); dbg('enemy ERR ' + (e && e.message)); });
 
 function startAttack() {
-  if (!model || atkT > 0 || atkCD > 0 || !grounded || crouched || downT > 0 || hurtAnimT > 0) return;
+  if (!model || atkT > 0 || atkCD > 0 || !grounded || crouched || hurtAnimT > 0) return;
   const a = params.has('noatk') ? null : actions.attack;   // ?noatk=1 退回旧版「无片段 + 弧光」，用于前后对照
   audio.play('swing');
   if (focus) {                                  // 软锁定：出手时面朝锁定的那只，别朝着空气挥
@@ -701,8 +741,9 @@ function attackHit() {
     if ((dx * fx + dz * fz) / (d || 1) < ATTACK.dot) continue;   // 只打正面 ±70°
     const killed = e.hurt(ATTACK.dmg, { x: fx, z: fz });
     hits++;
+    runStats.dmg += ATTACK.dmg;
     vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.1 : 0.6);
-    if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); gainXp(1); }
+    if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); onEnemyKilled(e); }
   }
   if (hits) audio.play('hit');
 
@@ -754,14 +795,15 @@ function updateBooms(dt) {
       const k = Math.max(0, 1 - d / b.r);
       const killed = e.hurt(b.dmg * (0.6 + 0.4 * k), { x: dx / (d || 1), z: dz / (d || 1) });
       vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.6);
-      if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); gainXp(1); }
+      if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); onEnemyKilled(e); }
     }
     handleWorldHits(world.damageAt(b.x, b.z, b.r * BOOM.chain, 80));   // 连锁：够把 24 hp 的桶打爆
   }
 }
 
 function hurtPlayer(dmg) {
-  if (hurtT > 0 || downT > 0) return;
+  if (params.has('god')) return;                 // ?god=1 免伤（摆拍首领/截图用）
+  if (hurtT > 0) return;
   hp = Math.max(0, hp - dmg);
   hurtT = 0.6;                                   // 无敌帧，避免被同一记攻击连扣
   audio.play('hurt');
@@ -780,12 +822,7 @@ function hurtPlayer(dmg) {
     curAnim = 'hurt';
   }
   vfx.landing(model.position.x, py, model.position.z, 0.9);
-  if (hp <= 0) {
-    hp = hpMax;
-    downT = 1.4;
-    model.position.set(0, 0, 0);
-    py = world.groundAt(0, 0, 3); vy = 0; grounded = true;
-  }
+  if (hp <= 0) die();              // 一局结束（原来直接满血回原点，等于没有失败）
 }
 
 
@@ -859,12 +896,48 @@ function collectPickup(p) {
 let crouched = false;   // C 键切换：蹲下（这个动作只有下蹲过程，起身用 0.35 s 淡出回站立）
 const hud = createHud(document, { debug: params.has('dbg') || params.has('who') });
 const flashEl = document.getElementById('flash');
+const overEl = document.getElementById('over');
+if (overEl) overEl.addEventListener('click', () => { if (gameOver) resetGame(); });
+/** 血量归零：一局结束。冻结世界、放指针、把这一局的统计填进结算面板。 */
+function die() {
+  if (gameOver) return;
+  gameOver = true;
+  hp = 0;
+  closeCards();
+  audio.play('die');
+  if (document.pointerLockElement) document.exitPointerLock();
+  const sum = runSummary({
+    time: playTime, wave, kills: runStats.kills, level: prog.level, dmg: runStats.dmg,
+    skills: prog.slots.filter(Boolean).map((slot) => ({
+      name: SKILL_META[slot.element].name,
+      detail: '伤害 ×' + prog.damageMul(slot.element).toFixed(2) + ' · 冷却 ×' + prog.cooldownMul(slot.element).toFixed(2),
+    })),
+  });
+  const over = document.getElementById('over');
+  const title = document.getElementById('over-title');
+  const grade = document.getElementById('over-grade');
+  const rows = document.getElementById('over-rows');
+  const skills = document.getElementById('over-skills');
+  if (title) title.textContent = sum.title;
+  if (grade) grade.textContent = sum.grade;
+  if (rows) rows.innerHTML = sum.rows.map((r) => '<div class="over-row"><span>' + r.label + '</span><b>' + r.value + '</b></div>').join('');
+  if (skills) skills.innerHTML = sum.skills.length
+    ? sum.skills.map((s) => '<div class="over-skill"><span>' + s.name + '</span><i>' + s.detail + '</i></div>').join('')
+    : '<div class="over-skill"><span>未获得任何突变</span><i>—</i></div>';
+  if (over) over.classList.add('show');
+  dbg('game over: wave ' + wave + ' kills ' + runStats.kills + ' dmg ' + Math.round(runStats.dmg));
+}
+
 function resetGame() {
+  gameOver = false;
+  const over = document.getElementById('over');
+  if (over) over.classList.remove('show');
+  runStats.kills = 0; runStats.dmg = 0;
   py = 0; vy = 0; grounded = true; takeoffT = -1;
   playTime = 0; pickupT = 0; pickedHeal = 0; pickedXp = 0;
   world.resetPickups();
-  hp = hpMax; hurtT = 0; downT = 0; hurtAnimT = 0; atkT = 0; atkCD = 0; atkHit = false;
-  wave = 0; waveT = 0;
+  hp = hpMax; hurtT = 0; hurtAnimT = 0; atkT = 0; atkCD = 0; atkHit = false;
+  wave = waveStart - 1; waveT = 0;   // ?wave=N 重开后仍从同一波起
   camDist = null;                        // 重开后相机距离重新算，别带着上一局的遮挡值
   prog.reset();
   cardQueue = 0; closeCards();
@@ -876,6 +949,7 @@ function resetGame() {
 }
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') resetGame();
+  if (gameOver) return;                  // 结算界面：只认 R，其它操作不穿透
   if (e.code === 'KeyC' && (actions.crouch || actions.crouchwalk) && grounded) crouched = !crouched;
   if (cardOpen) {                        // 选卡时数字键选牌，其它操作一律锁住
     if (e.code === 'Digit1' || e.code === 'Numpad1') chooseCard(0);
@@ -894,7 +968,12 @@ addEventListener('keydown', (e) => {
 });
 
 function update(dt) {
-  if (cardOpen) return;                  // 选卡时整个世界暂停
+  if (cardOpen || gameOver) return;       // 选卡 / 结算时整个世界暂停
+  if (ffLeft > 0 && model) {              // ?ff=<秒>：先按 60 fps 把世界跑一遍，再继续这一帧
+    const n = Math.round(ffLeft * 60);
+    ffLeft = 0;
+    for (let i = 0; i < n && !gameOver; i++) update(1 / 60);
+  }
 
   // 软锁定：站定不动时镜头缓缓转向最近的活僵尸；一按 WASD 就交还控制权，手转视角后 1.2 s 内不抢
   lookIdle += dt;
@@ -998,8 +1077,7 @@ function update(dt) {
     // 挥击推进：前冲相位 + 命中窗口（startup 结束那一刻判一次）
     atkCD = Math.max(0, atkCD - dt);
     if (hurtT > 0) hurtT -= dt;
-    if (params.has('hurt') && hurtT <= 0 && downT <= 0) hurtPlayer(0);   // ?hurt=1 循环播受击，截图用
-    if (downT > 0) downT -= dt;
+    if (params.has('hurt') && hurtT <= 0) hurtPlayer(0);   // ?hurt=1 循环播受击，截图用
     if (atkT > 0) {
       atkT = Math.max(0, atkT - dt);
       const el = atkTotal - atkT;
@@ -1074,10 +1152,12 @@ function update(dt) {
     world.tick(dt, performance.now() / 1000, { x: model.position.x, y: py, z: model.position.z }, 1.15, picked);
     for (const p of picked) collectPickup(p);
     playTime += dt;
+    const bossNow = enemies.find((e) => e.boss && e.alive);
     hud.update({
       hp, hpMax, level: prog.level, xp: prog.xp, need: prog.need,
       wave: Math.max(1, wave), alive: enemies.filter((e) => e.alive).length,
-      time: playTime, down: downT > 0, powerups: pickedHeal + pickedXp, slots: prog.slots,
+      boss: bossNow ? { name: (TYPES[bossNow.key]?.name || '变异体') + ' · 首领', hp: bossNow.hp, hpMax: bossNow.hpMax } : null,
+      time: playTime, down: false, powerups: pickedHeal + pickedXp, slots: prog.slots,
       cooling: (element) => skills.cooling(element),
       cooldown: (element) => (BALANCE.cooldown[element] ?? 2) * prog.cooldownMul(element),
     });
@@ -1187,6 +1267,8 @@ function update(dt) {
       flashEl.style.backgroundColor = 'rgb(' + Math.round(f.color.r * 255) + ',' + Math.round(f.color.g * 255) + ',' + Math.round(f.color.b * 255) + ')';
     }
   }
+  // ?die=<秒>：到点直接结束这一局（拍结算面板用；放在最后，波次与统计都已推进过）
+  if (dieAt >= 0 && !gameOver && playTime >= dieAt) die();
   if (mixer && !window.__frozen) mixer.update(dt);
 
   if (model && stateEl) {

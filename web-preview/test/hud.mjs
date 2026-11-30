@@ -32,12 +32,20 @@ ok('unknown and global cards have a safe icon', skillIcon('all').includes('<svg'
 ok('unlock card is labelled as a new mutation', cardPresentation({ kind: 'unlock', element: 'ice' }).label === '能力解锁');
 ok('global damage card is labelled as a global mutation', cardPresentation({ kind: 'damage', element: 'all' }).label === '全域强化');
 ok('cooldown card is labelled as an adaptation', cardPresentation({ kind: 'cooldown', element: 'ice' }).label === '冷却适应');
+// 首领血条：只在有首领时出现，点名与血量都要能读出来
+const noBoss = buildHudState({ hp: 100, hpMax: 100, slots: [] });
+const bossed = buildHudState({ hp: 100, hpMax: 100, slots: [], boss: { name: '变异体 · 首领', hp: 180, hpMax: 456 } });
+ok('HUD hides the boss bar in a normal wave', noBoss.boss === null);
+ok('HUD exposes boss name and hp ratio', bossed.boss.name === '变异体 · 首领' && bossed.boss.hp === 180 && bossed.boss.hpMax === 456 && Math.abs(bossed.boss.hpRatio - 180 / 456) < 1e-6);
+ok('boss ratio is clamped', buildHudState({ slots: [], boss: { name: 'x', hp: 900, hpMax: 100 } }).boss.hpRatio === 1);
 ok('DOM HUD renderer is available', typeof createHud === 'function');
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-for (const id of ['mission', 'vitals', 'skillbar', 'reticle', 'cardtitle', 'cardrow', 'c', 'flash']) {
+for (const id of ['mission', 'vitals', 'skillbar', 'reticle', 'cardtitle', 'cardrow', 'c', 'flash', 'boss', 'boss-name', 'boss-fill', 'over', 'over-grade', 'over-rows', 'over-skills']) {
   ok('index contains #' + id, new RegExp('id=["\']' + id + '["\']').test(html));
 }
 ok('document title names the alien game', html.includes('<title>XENO'));
+ok('boss bar only shows while a boss is alive', html.includes('.boss-active #boss{display:block}'));
+ok('game over panel starts hidden and offers a restart', /#over\{display:none/.test(html.replace(/\s+/g, '')) && html.includes('重新投放'));
 console.log(pass + ' PASS, ' + fail + ' FAIL');
 process.exit(fail ? 1 : 0);

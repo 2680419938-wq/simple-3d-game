@@ -1,5 +1,5 @@
 // 数值平衡的护栏测试：只断言「带」，不断言具体数字，改数值时不会一改就红。
-import { BALANCE, POOL, CARD, needFor } from '../src/progression.js';
+import { BALANCE, POOL, CARD, needFor, wavePlan } from '../src/progression.js';
 import { ABILITY_PROFILES as P } from '../src/fx/gameplay/abilityProfiles.js';
 import { readFileSync } from 'node:fs';
 
@@ -9,7 +9,8 @@ const ok = (name, cond, extra = '') => {
   else { fail++; console.log('FAIL ' + name + (extra ? ' — ' + extra : '')); }
 };
 
-const waveHp = (w) => BALANCE.hpBase * Math.pow(BALANCE.hpGrowth, w - 1);
+// 血量走波次表（WAVES + wavePlan），不再是单条指数：前 10 波手调，之后 +6%/波
+const waveHp = (w) => BALANCE.hpBase * wavePlan(w).hpMul;
 // 一次施法的总伤害：tick 类按 floor(duration/interval)+1 段算（与 skills.js 的 Combat 计数一致）
 const perCast = (el) => {
   const p = P[el];

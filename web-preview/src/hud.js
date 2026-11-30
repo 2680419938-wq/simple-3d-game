@@ -36,7 +36,7 @@ const ratio = (value, max) => max > 0 && Number.isFinite(value) ? Math.min(1, Ma
 export function buildHudState(input) {
   const {
     hp = 0, hpMax = 100, level = 1, xp = 0, need = 1, wave = 1,
-    alive = 0, time = 0, down = false, powerups = 0, slots = [],
+    alive = 0, time = 0, down = false, powerups = 0, slots = [], boss = null,
     cooling = () => 0, cooldown = () => 1,
   } = input;
   return {
@@ -45,6 +45,12 @@ export function buildHudState(input) {
     xp: Math.max(0, Math.floor(xp)), need: Math.max(0, Math.floor(need)), xpRatio: ratio(xp, need),
     wave: Math.max(1, Math.floor(wave)), alive: Math.max(0, Math.floor(alive)),
     time: formatTime(time), down: Boolean(down), powerups: Math.max(0, Math.floor(powerups)),
+    boss: boss ? {
+      name: boss.name || '首领异变体',
+      hp: Math.max(0, Math.round(boss.hp || 0)),
+      hpMax: Math.max(1, Math.round(boss.hpMax || 1)),
+      hpRatio: ratio(boss.hp, boss.hpMax),
+    } : null,
     slots: Array.from({ length: SLOTS }, (_, index) => {
       const element = slots[index]?.element;
       const meta = element ? SKILL_META[element] : null;
@@ -69,6 +75,25 @@ export function cardPresentation(card) {
   };
 }
 
+
+/** 一局结束的结算内容（纯函数，node 可直接测）。 */
+export function runSummary(input = {}) {
+  const { time = 0, wave = 1, kills = 0, level = 1, dmg = 0, skills = [] } = input;
+  const w = Math.max(1, Math.floor(Number.isFinite(wave) ? wave : 1));
+  return {
+    title: '信号丢失',
+    grade: w >= 12 ? 'S' : w >= 8 ? 'A' : w >= 5 ? 'B' : w >= 2 ? 'C' : 'D',
+    rows: [
+      { label: '存活时间', value: formatTime(time) },
+      { label: '到达波次', value: '第 ' + w + ' 波' },
+      { label: '清除感染体', value: String(Math.max(0, Math.floor(kills || 0))) },
+      { label: '进化等级', value: 'Lv ' + Math.max(1, Math.floor(level || 1)) },
+      { label: '累计伤害', value: String(Math.round(Math.max(0, dmg || 0))) },
+    ],
+    skills: skills.map((s) => ({ name: s.name || '未解锁', detail: s.detail || '未强化' })),
+  };
+}
+
 const setText = (element, value) => {
   const text = String(value);
   if (element.textContent !== text) element.textContent = text;
@@ -86,6 +111,7 @@ export function createHud(doc, { debug = false } = {}) {
     hp: byId('hp-value'), hpMax: byId('hp-max'), hpFill: byId('hp-fill'),
     level: byId('level-value'), xp: byId('xp-value'), xpFill: byId('xp-fill'),
     biomass: byId('biomass-value'), skillSlots: [...doc.querySelectorAll('.skill-slot')],
+    boss: byId('boss'), bossName: byId('boss-name'), bossHp: byId('boss-hp'), bossFill: byId('boss-fill'),
   };
   doc.body.classList.toggle('debug-mode', debug);
 
@@ -105,6 +131,13 @@ export function createHud(doc, { debug = false } = {}) {
     ui.xpFill.style.transform = 'scaleX(' + state.xpRatio + ')';
     ui.vitals.classList.toggle('critical', state.hpRatio < 0.3);
     doc.body.classList.toggle('player-down', state.down);
+
+    doc.body.classList.toggle('boss-active', Boolean(state.boss));
+    if (state.boss) {
+      setText(ui.bossName, state.boss.name);
+      setText(ui.bossHp, state.boss.hp + ' / ' + state.boss.hpMax);
+      ui.bossFill.style.transform = 'scaleX(' + state.boss.hpRatio + ')';
+    }
 
     ui.skillSlots.forEach((element, index) => {
       const slot = state.slots[index];
