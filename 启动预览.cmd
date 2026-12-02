@@ -17,14 +17,12 @@ if not defined NODE (
 )
 
 if not exist "node_modules\vite\bin\vite.js" (
-  echo [x] web-preview\node_modules is missing. Run "pnpm install" inside web-preview first.
-  pause
-  exit /b 1
+  echo [!] web-preview\node_modules is missing - skipping rebuild, serving the committed dist.
+) else (
+  echo Building latest page...
+  "%NODE%" "node_modules\vite\bin\vite.js" build --logLevel warn
+  if errorlevel 1 echo [!] build failed - serving the previous dist instead
 )
-
-echo Building latest page...
-"%NODE%" "node_modules\vite\bin\vite.js" build --logLevel warn
-if errorlevel 1 echo [!] build failed - serving the previous dist instead
 
 if defined PREVIEW_NOOPEN (
   "%NODE%" "tools\serve.mjs" --no-open

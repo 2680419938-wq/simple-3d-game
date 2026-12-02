@@ -83,6 +83,7 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 **一键启动（推荐）**：双击仓库根目录的 `启动游戏.cmd`。**只需要装 Node.js 18+，不需要 `npm install`**——`dist` 是提交在仓库里的成品，直接起服务开浏览器（5199 端口没服务就以隐藏进程拉起 `web-preview/tools/serve.mjs`，已有服务则复用）。只有改过 `src` / `index.html`（`dist` 过期）时才自动装依赖并重新构建。想换端口：`set PORT=5200` 后再双击。已经有服务在跑时不会重复起（跑完 `Get-CimInstance Win32_Process` 里只有一个 `serve.mjs`）。想换端口：`set PORT=5200` 后再双击。
 
 - 实现：`web-preview/tools/launch.mjs`（Node，纯 `node:` 模块，无新依赖）；`.cmd` 只是 ASCII 包装层（**batch 里的中文会按 ANSI 解码成乱码并破坏 `if (...)` 解析**，所以日志一律由 Node 打印）。
+- **必须先解压再双击**：直接在压缩包的预览窗口里双击 `启动游戏.cmd` 只会把那个 `.cmd` 单独解到临时目录，找不到 `web-preview/tools/`（现在脚本会明确提示「先右键解压」而不是闪一下就关）。
 - 命令行入口：`node web-preview/tools/launch.mjs`（`--no-open` 或 `PREVIEW_NOOPEN=1` 不弹浏览器）。
 - **交作业打包**：只带能跑的东西——`dist`（含模型/贴图/音频）、`src`、`test`、`tools`、`public`、`index.html`、`package.json`、`dragon-man-final`（两个成品 GLB）、`AnimLib`、`_shots` 与三个 `.cmd`；**排除 `.git`（历史 544 MB）、`node_modules`、`AnimSource`（Mixamo 源 FBX，只有重烘动作才用）**，237 MB 解压即双击可玩。
 
