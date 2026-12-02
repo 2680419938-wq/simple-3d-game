@@ -18,6 +18,8 @@ import { createHud, skillIcon, cardPresentation, runSummary } from './hud.js';
 import { clearDistance, approachAngle, yawToLookAt } from './camera.js';
 import { createAudio, renderProbe, castSound, impactSound, panFor, attenuation, SOUNDS } from './audio.js';
 import { loadEnemyVariants, Enemy, ENEMY, TYPES, TYPE_KEYS } from './enemy.js';
+import { Hitstop, HITSTOP } from './feedback.js';
+import { createDamageNumbers } from './damage.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -440,6 +442,8 @@ let ffLeft = params.has('ff') ? Math.max(0, parseFloat(params.get('ff')) || 0) :
 let hp = 100, hpMax = 100, hurtT = 0, hurtAnimT = 0;   // downT 已随「归零回原点」一起移除：现在归零就是结算
 let gameOver = false;
 const runStats = { kills: 0, dmg: 0 };     // 一局的统计：结算面板 + 首领击杀奖励都读它
+let haltT = params.has('halt') ? Math.max(0, parseFloat(params.get('halt')) || 0) : -1;   // ?halt=<秒> 冻世界，只给截图对照用
+let feedT = params.has('feed') ? Math.max(0, parseFloat(params.get('feed')) || 0) : -1;   // ?feed=<秒> 到点强制结算一次普攻
 let atkT = 0, atkHit = false, atkCD = 0, atkTotal = 0;   // atkTotal = 本次挥击总时长（有片段用片段长，?noatk 用旧版 0.44 s）
 
 // ---- 成长：等级 / 4 个技能槽 / 升级抽卡 ----
@@ -563,9 +567,11 @@ const skills = createSkills({
   onHit: (e, killed, element, dmg) => {
     const sp = spatial(e.root.position.x, e.root.position.z);
     runStats.dmg += dmg || 0;
+    numbers.spawn(e.root.position.x, e.root.position.y + headY(e), e.root.position.z, dmg || 0, element, { boss: e.boss });
     vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.55);
     audio.play(impactSound(element), sp);
-    if (killed) { audio.play('die', sp); onEnemyKilled(e); }
+    stop(HITSTOP.skill);
+    if (killed) { audio.play('die', sp); stop(HITSTOP.kill); onEnemyKilled(e); }
   },
   world: {   // 同一发技能也砸场景：wood 箱 / 爆炸桶
     sphere: (x, z, r, dmg) => handleWorldHits(world.damageAt(x, z, r, dmg)),
@@ -574,6 +580,16 @@ const skills = createSkills({
 });
 skills.resize(window.innerWidth, window.innerHeight);
 let skillFrozen = false;
+
+// ---- 打击反馈：顿帧 + 浮动伤害数字 + 受击红晕 ----
+const hitstop = new Hitstop();
+const numbers = createDamageNumbers({ camera, enabled: params.get('dmg') !== '0', freeze: params.has('dmgfreeze') });   // 别叫 dmg：onHit 回调的形参就叫 dmg
+const hurtEl = document.getElementById('hurt');
+let hurtFlash = params.has('hurtv') ? Math.min(1, Math.max(0, parseFloat(params.get('hurtv')) || 0)) : 0;   // ?hurtv=0.8&hurtfreeze=1：拍红晕对照图
+let peakStop = 0;   // 本次运行见过的最大顿帧（无头验证用）
+const stop = (sec) => { hitstop.add(sec); peakStop = Math.max(peakStop, hitstop.t); };
+// 数字浮在头顶：体型高的（首领 2.4 m ×1.25）要跟着抬高，不然会叠在胸口
+const headY = (e) => (TYPES[e.key]?.height ?? 1.8) * 0.92 * (e.boss ? 1.25 : 1);
 
 // ---- 音效：public/audio 下的 mp3 优先，缺文件时回落 src/audio.js 的程序化合成 ----
 // 首次点击/按键才建 AudioContext（浏览器自动播放策略），同时也是下载音频的时机。
@@ -669,7 +685,8 @@ function spawnWave() {
   // ?etyset=walker,runner,brute 按顺序指定这一波每只的体型（截图比身高用）
   const set = (params.get('etyset') || '').split(',').filter((k) => TYPE_KEYS.includes(k));
   for (let i = 0; i < n; i++) {
-    const [sx, sz] = SPAWNS[(w * 2 + i) % SPAWNS.length];
+    // ?foe= 指定时就按顺序用（原来固定 (w*2+i) 偏移，截图时 ?foe 的第一只根本不在场上）
+    const [sx, sz] = SPAWNS[params.has('foe') ? i % SPAWNS.length : (w * 2 + i) % SPAWNS.length];
     const key = set.length ? set[i % set.length] : pickType();
     const t = TYPES[key];
     const e = new Enemy(enemyVariants[key], {
@@ -742,10 +759,15 @@ function attackHit() {
     const killed = e.hurt(ATTACK.dmg, { x: fx, z: fz });
     hits++;
     runStats.dmg += ATTACK.dmg;
+    numbers.spawn(e.root.position.x, e.root.position.y + headY(e), e.root.position.z, ATTACK.dmg, 'melee', { boss: e.boss });
     vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.1 : 0.6);
     if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); onEnemyKilled(e); }
   }
-  if (hits) audio.play('hit');
+  if (hits) {
+    audio.play('hit');
+    stop(HITSTOP.melee);
+    skills.shake.add(0.16, 5.5, 26);
+  }
 
   // 挥击也砸得到身前的木箱/爆炸桶（判定圆心在身前 1 m，半径 1.05）
   handleWorldHits(world.damageAt(model.position.x + fx * 1.0, model.position.z + fz * 1.0, 1.05, ATTACK.dmg));
@@ -785,6 +807,7 @@ function updateBooms(dt) {
     vfx.debris(b.x, 0.5, b.z, { count: 22, color: 0xffb066, size: 0.15, spread: 4.6, up: 5.2, life: 0.9 });
     vfx.landing(b.x, 0, b.z, 1.5);
     audio.play('impact_phoenix', sp);
+    stop(HITSTOP.boom);
     skills.shake.add(BOOM.shake, 2.2, 16);
     skills.flash.trigger(new THREE.Color(0xffb066), BOOM.flash, 0.02);
     for (const e of enemies) {
@@ -793,7 +816,9 @@ function updateBooms(dt) {
       const d = Math.hypot(dx, dz);
       if (d > b.r + (e.stats?.radius ?? ENEMY.radius)) continue;
       const k = Math.max(0, 1 - d / b.r);
-      const killed = e.hurt(b.dmg * (0.6 + 0.4 * k), { x: dx / (d || 1), z: dz / (d || 1) });
+      const dmgTaken = b.dmg * (0.6 + 0.4 * k);
+      const killed = e.hurt(dmgTaken, { x: dx / (d || 1), z: dz / (d || 1) });
+      numbers.spawn(e.root.position.x, e.root.position.y + headY(e), e.root.position.z, dmgTaken, 'boom', { boss: e.boss });
       vfx.landing(e.root.position.x, e.root.position.y, e.root.position.z, killed ? 1.2 : 0.6);
       if (killed) { audio.play('die', spatial(e.root.position.x, e.root.position.z)); onEnemyKilled(e); }
     }
@@ -806,6 +831,9 @@ function hurtPlayer(dmg) {
   if (hurtT > 0) return;
   hp = Math.max(0, hp - dmg);
   hurtT = 0.6;                                   // 无敌帧，避免被同一记攻击连扣
+  hurtFlash = 1;
+  stop(HITSTOP.hurt);
+  skills.shake.add(0.22, 4.5, 22);
   audio.play('hurt');
   const ha = actions.hurt;
   if (ha && atkT <= 0) {                         // 挥击中不打断，其余状态立刻缩一下
@@ -933,6 +961,7 @@ function resetGame() {
   const over = document.getElementById('over');
   if (over) over.classList.remove('show');
   runStats.kills = 0; runStats.dmg = 0;
+  numbers.clear();
   py = 0; vy = 0; grounded = true; takeoffT = -1;
   playTime = 0; pickupT = 0; pickedHeal = 0; pickedXp = 0;
   world.resetPickups();
@@ -1217,6 +1246,10 @@ function update(dt) {
   if (params.has('atk') && model && enemies.length && grounded) {   // ?atk=1 自动连挥，配合 HUD 读数验证状态机
     if (atkT <= 0 && atkCD <= 0) startAttack();
   }
+  if (feedT >= 0 && model && enemies.length && playTime >= feedT) {  // ?feed=<秒>：到点强制结算一次普攻（拍伤害数字用）
+    feedT = -1;
+    attackHit();
+  }
   if (fxDemo && model) {
     const fire = () => {
       const p = model.position;
@@ -1260,6 +1293,14 @@ function update(dt) {
     };
     dbgEl.textContent = [f('crouch'), f('crouchwalk'), f('walk'), 'cur=' + curAnim, 'crouched=' + crouched].join('  ');
   }
+  if (hurtFlash > 0) {                    // 受击红晕：0.35 s 衰减，比屏幕闪光更接近「被咬了一口」
+    if (!params.has('hurtfreeze')) hurtFlash = Math.max(0, hurtFlash - dt * 2.6);
+    if (hurtEl) hurtEl.style.opacity = (hurtFlash * 0.7).toFixed(3);
+  }
+  if (params.has('dmgdump')) {             // ?dmgdump=1：把数字池状态写进 #probe（无头 dump DOM 读它）
+    const pr = document.getElementById('probe');
+    if (pr) pr.textContent = 'dmg live ' + numbers.count() + ' · hitstop ' + hitstop.t.toFixed(3) + ' · t ' + playTime.toFixed(2) + ' · foes ' + enemies.length + ' · feed ' + feedT.toFixed(2) + ' · model ' + (model ? 1 : 0) + ' · dmg ' + Math.round(runStats.dmg) + ' · e0 ' + (enemies[0] && model ? (Math.hypot(enemies[0].root.position.x - model.position.x, enemies[0].root.position.z - model.position.z)).toFixed(2) + '/' + Math.round(enemies[0].hp) : '-') + ' · yaw ' + modelYaw.toFixed(2) + ' · peak ' + peakStop.toFixed(3);
+  }
   if (flashEl) {                          // demo 的 ScreenFlash 靠合成 pass 读，这里用一层 DOM 叠色代替
     const f = skills.flash;
     flashEl.style.opacity = f.strength.toFixed(3);
@@ -1288,11 +1329,14 @@ function update(dt) {
 
 let acc = 0, frames = 0;
 function tick() {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  update(dt);
+  const raw = Math.min(clock.getDelta(), 0.05);
+  const step = hitstop.consume(raw);      // 顿帧只缩世界时间；数字/相机/输入照走真实时间
+  // ?halt=<世界秒>：到这个时间就冻住世界（只继续画），无头拍对照图时两侧背景才逐像素一致
+  if (haltT >= 0 && playTime >= haltT) update(0); else update(step.world);
+  numbers.update(step.ui);
   if (postfx) { postfx.renderDepth(); postfx.render(); }
   else renderer.render(scene, camera);
-  frames++; acc += dt;
+  frames++; acc += raw;
   if (acc > 0.5) {
     const ri = postfx ? postfx.info : renderer.info.render;   // composer 会重置 info，用 postfx 存下的场景 pass 数值
     statsEl.textContent = `${(frames / acc).toFixed(0)} fps · ${ri.triangles.toLocaleString()} tri · ${ri.calls} draw`;

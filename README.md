@@ -357,6 +357,21 @@ GLB 里没有任何贴图（node 读 JSON 块确认 images 0 / textures 0），�
 - **验证**：`node test/audio.mjs` 13 项 PASS（每个音效 dur/gain 合法且 gain ≤ 0.7、十个元素的 cast/impact 都在、`ALIAS` 命中、三个新元素是独立声部、未知元素回落 `swing`/`hit`、衰减单调、声像夹紧、`panFor(6) = 0.5`、并发上限存在）。另外两个只给自动化用的参数：`?audioprobe=1` 用 `OfflineAudioContext` 把 19 个音效离线渲一遍，把时长/峰值/RMS 打到屏幕左上（`#probe`）；`?audiotest=1` 走真实 `play()` 路径打 `ready/state/played/rejected/live`。无头 Edge 里要加 `--autoplay-policy=no-user-gesture-required`，否则 `AudioContext` 一直是 `suspended`、探针读数全是 0。
 - **证据**：`_shots/audio/final.png`（1000×760：19 行探针读数 + 右下 `audiotest ready=true state=running played=6 rejected=0`）。
 
+### 打击反馈（顿帧 / 伤害数字 / 击杀下沉 / 受击红晕）
+
+打中了要有回音，否则再准的判定也只是「血条跳了一下」。四项都是本地实现，没有任何外部资源：
+
+- **顿帧**（`web-preview/src/feedback.js`）：命中瞬间把**世界时间**压到 10%（`STOP_SCALE = 0.1`），相机、UI、伤害数字照走真实时间，所以不会连带把镜头和手感拖慢。时长表 `HITSTOP = { melee: 0.055, skill: 0.045, kill: 0.09, boom: 0.12, hurt: 0.07, boss: 0.07 }`，60 fps 下普攻约 3–4 帧、击杀约 5–6 帧。`add()` **取最大值不累加**——一屏十只僵尸同时被冰枪命中时，累加会把世界冻住半秒。
+- **浮动伤害数字**（`web-preview/src/damage.js`，DOM 层而不是 Sprite）：预建 40 个 `div.dmg`（超出上限复写最老的），每帧把世界坐标投影成屏幕坐标，`translate3d + scale` 交给 GPU 合成。寿命 0.75 s：上浮 0.95 m（`1 − (1−t)^2.2` 缓出）、前 18% 由 1.35 缩到 1、前 55% 不透明之后淡出。颜色按来源分 14 种（普攻白 / 爆炸橙 / 受击红 / 治疗绿 / 冰 #9fe8ff / 雷 #ffe066 / 凤凰 #ffa04d / 虚空 #c07bff …），三位数伤害字号 ×1.25、首领 ×1.3 且加粗；相机背后的数字直接置透明（`v.z` 超出 ±1 不画）。
+- **击杀下沉**：`Enemy.die()` 记下落点 `dieY` 与原始缩放 `baseScale`，死亡后 0.9 s 内下沉 34 cm、缩到 93%（`k = min(1, deadT/0.9)`），2.6 s 后 `visible = false`。原来僵尸倒地后**和站着一样高**，看不出「已经死了」。
+- **受击红晕**：`#hurt` 是一层 `radial-gradient` 边缘红光（中心 52% 透明），`hurtPlayer()` 时 `hurtFlash = 1` 并以 2.6/s 衰减，最大不透明度 0.7。和技能 `ScreenFlash`（`#flash` 全屏叠色）分开：一个是「我被打」，一个是「我放大招」。
+
+调试参数：`?dmg=0` 关掉伤害数字、`?dmgfreeze=1` 冻住数字寿命、`?dmgdump=1` 把数字池/顿帧/敌我距离写进 `#probe`、`?feed=<秒>` 到点强制结算一次普攻（无头截图拍不到挥击时序）、`?hurtv=<0..1>&hurtfreeze=1` 直接点亮红晕拍对照图、`?halt=<世界秒>` 到点冻住世界（对照图两侧背景才接近）。
+
+- **验证**：`node test/feedback.mjs` 31 项 PASS——顿帧时长量级、`add` 取最大、冻结帧 `world = raw × 0.1` 而 `ui = raw`、55 ms 在 60 fps 下 3–5 帧走完、十四个伤害来源各有颜色、未知来源回落白、字号 18–31 px、数字上限 40、上浮/缩放/透明度曲线，外加源码断言（五处 `stop(HITSTOP.*)`、`numbers.spawn(` 恰好三处、`?dmg` 开关、`dieY/baseScale` 下沉）。
+- **证据**：`_shots/feel/CMP_feel.png`（1612×1200，2×2：无数字 / 命中弹 `26`、无红晕 / 边缘红晕；机位 `?scene=arena&sun=40&nolock=1&still=1&god=1&feed=0.25&dmgfreeze=1&halt=0.40&foes=1&foe=1.5,1.7&yaw=0.5&pitch=0.26&dist=4.4`）。
+- **两个连锁 bug（都是这轮才暴露的）**：`?feed` 第一次跑出「零命中」，查下来是 `?foe=` 只写进 `SPAWNS[0]`，而刷怪取的是 `SPAWNS[(wave*2 + i) % 6]`——**指定的僵尸根本没上场**；现在 `?foe` 存在时改用 `i % SPAWNS.length` 顺序取。另外把 `tick()` 里的 `dt` 改名 `raw` 时漏改了下面的 `acc += dt`，每帧抛 `ReferenceError`，页面只剩标题、`#probe` 里全是旧值——无头环境看不到 console，最后靠 `document.title = "ERR " + message + "@文件:行:列"` 配合 `--dump-dom` 读 `<title>` 才定位到。
+
 ## 角色指标（龙人，实测）
 
 - 身高 2.010 m，脚底 y=0，轴心在双脚踝中点；面向 +Z，Y-up，1 单位 = 1 米

@@ -237,7 +237,8 @@ export class Enemy {
     };
     this.root = cloneSkinned(assets.proto);
     const norm = assets.height > 0.2 ? ((t.height ?? assets.height) * (opts.heightMul ?? 1)) / assets.height : 1;   // 归一化到目标身高
-    this.root.scale.setScalar((assets.scale ?? CM) * norm);
+    this.baseScale = (assets.scale ?? CM) * norm;
+    this.root.scale.setScalar(this.baseScale);
     this.root.position.set(opts.x, opts.y || 0, opts.z);
     this.root.traverse((o) => {
       if (!o.isMesh) return;
@@ -325,6 +326,7 @@ export class Enemy {
   die() {
     this.state = 'dead';
     this.deadT = 0;
+    this.dieY = this.root.position.y;
     this.kb.set(0, 0, 0);
     this.play('death', 0.12, 1.3);
   }
@@ -342,6 +344,9 @@ export class Enemy {
     const p = this.root.position;
     if (!this.alive) {
       this.deadT += dt;
+      const k = Math.min(1, this.deadT / 0.9);   // 倒地后往下沉 + 微缩，盖住「站在原地定格」的违和
+      this.root.position.y = this.dieY - 0.34 * k;
+      this.root.scale.setScalar(this.baseScale * (1 - 0.07 * k));
       if (this.deadT > 2.6) this.root.visible = false;
       return;
     }
