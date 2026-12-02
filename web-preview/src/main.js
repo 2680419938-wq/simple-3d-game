@@ -296,8 +296,6 @@ if (useForest) {
 const glbParam = params.get('glb'); // ?glb=/DragonMan_Std_TPose.glb
 const glbUrl = glbParam
   ? (glbParam.startsWith('/') ? glbParam : '/' + glbParam)
-  : lodParam === '1' ? '/DragonMan_Game_LOD1.glb'
-  : lodParam === '2' ? '/DragonMan_Game_LOD2.glb'
   : '/Alien_Walk_Jump_2k.glb';
 const freezeT = params.has('freeze') ? parseFloat(params.get('freeze')) : null; // __freezeT
 new GLTFLoader().load(glbUrl, (gltf) => {

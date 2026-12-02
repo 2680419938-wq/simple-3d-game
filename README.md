@@ -5,15 +5,14 @@
 **当前主角**：异形（Alien）——12 万三角、189 根骨（96 根驱动骨 + 93 根 scaleCompensation 辅助骨）、
 Reallusion Character Creator 标准人形骨架、**自带走路动作（10 个循环）+ 脚本生成的待机 + Mixamo 重定向的跳跃**，2K 贴图版 25.1 MB。
 
-**历史资产**：Q 版龙人武士（DragonMan）——标准 Mixamo 命名骨架、T/A-Pose 双版、Idle / Run / Walk、
-全身关节过渡几何、Mixamo 动作导入器。保留在 `dragon-man-final/` 与 `dragon-men-rebuild/` 不动。
+**已清出仓库**：早期主角 Q 版龙人武士（DragonMan，T/A-Pose 双版、四档 LOD、重建管线 `dragon-men-rebuild/`）已删除，历史仍留在 git 里（`git log -- dragon-men-rebuild` 可取回）；未进仓库的原始素材（`异形/`、`dragon-men-gameready/`、`dragon-men-game/`）搬到了仓库外的 `D:/ai/建模_源素材/`。
 
 ## 异形主角（当前默认模型）
 
 | 指标 | 数值 |
 | --- | --- |
 | 文件 | `dragon-man-final/Alien_Walk_Jump_2k.glb`（25.1 MB） |
-| 原始素材 | `异形/character_alien_3d_model_by_oscar_creativo.glb`（437 MB，4K 贴图，仅本地保留，不进仓库） |
+| 原始素材 | `D:/ai/建模_源素材/异形/character_alien_3d_model_by_oscar_creativo.glb`（437 MB，4K 贴图，仓库外保存） |
 | 三角数 / 网格 | 120,818 三角 / 12 个 skinned mesh |
 | 材质 / 贴图 | 12 个 PBR 材质，每个 BaseColor + ORM + Normal；导出时 4096 → 2048 WebP(q80) |
 | 骨骼 | 189 根（`CC_Base_*` 命名 + `_scaleCompensation` 辅助骨），96 根参与蒙皮 |
@@ -51,11 +50,10 @@ Reallusion Character Creator 标准人形骨架、**自带走路动作（10 个�
 
 | 路径 | 内容 |
 | --- | --- |
-| `dragon-man-final/` | **成品 GLB**：异形 `Alien_Walk_Jump_2k.glb` + 龙人 T/A-Pose、Walk、Run |
+| `dragon-man-final/` | **成品 GLB**：异形 `Alien_Walk_Jump_2k.glb` + 森林 `Forest_Morning.glb` |
 | `异形/` | 异形原始 437 MB 素材（4K 原版，本地保留，不进仓库） |
 | `AnimLib/` | **素材验收**：`inspect_fbx.py`（丢进来的 Mixamo FBX 先过这一关：版本 7100+ / 帧率 / 骨架 / 动作时长 / 髋部水平漂移，判定能不能进管线）。**动作导入器**：`retarget_import.py`（Mixamo → 龙人）、`mixamo_retarget.py`（Mixamo → 异形 CC 骨架，含中立帧归一化/去根位移/逐帧贴地）、`style_run.py`（前倾/低头/收肘风格化）、`ground_run.py`（逐帧抬升防穿地）、`alien_jump_build.py`（重定向 Jumping.fbx → Idle/Walk/Jump 打包）、`alien_clip_add.py`（往主 GLB 追加任意 Mixamo 动作：中立帧/world 模式、根位移、整段+逐帧贴地、前倾风格化）、`zombiegirl_build.py`（Mixamo With Skin 角色 → 网页用敌人 GLB：贴图去重降 1K、烘 NLA 动作轨） |
 | `web-preview/` | three.js 网页预览 + **玩法原型**（零依赖 `node tools/serve.mjs`）：动作播放、关卡碰撞、跳跃、随机道具，`test/` 下有 node 测试 |
-| `dragon-men-rebuild/` | 龙人生成管线脚本（Blender Python） |
 | `启动预览.cmd` | 一键起本地预览服务 |
 | `同步到gitee.cmd` | 一键提交并推送 |
 
@@ -88,12 +86,12 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 - 命令行入口：`node web-preview/tools/launch.mjs`。
 
 **看模型**：双击 `启动预览.cmd`，浏览器打开 http://127.0.0.1:5199/
-带参数（`?glb=/Alien_Walk_Jump_2k.glb` 换模型、`?lod=1|2` 切龙人 LOD、`?yaw=45&pitch=10&dist=4` 定视角、`?jump=1` 自动起跳）。
+带参数（`?glb=/Alien_Walk_Jump_2k.glb` 换模型、`?yaw=45&pitch=10&dist=4` 定视角、`?jump=1` 自动起跳）。
 按键：WASD 移动、Shift 跑（真 Run，5.3 m/s）、**空格跳跃**、**C 蹲下/起身**、**R 重开**、鼠标左键拖动转视角、滚轮缩放。
 蹲下后仍可移动（`CrouchWalk`，0.9 m/s），按一下 C 又站起来；蹲下时不能跳。
 
 **进引擎**：把 `dragon-man-final/Alien_Walk_Jump_2k.glb` 拖进 Unity / Unreal / Godot / Blender。
-12 万三角、12 个材质、96 蒙皮骨、六个动作（Walk / Idle / Jump / Run / Crouch / CrouchWalk）。龙人用 `DragonMan_Std_Walk.glb`（70 骨、5.9 万三角）。
+12 万三角、12 个材质、96 蒙皮骨、六个动作（Walk / Idle / Jump / Run / Crouch / CrouchWalk）。
 
 ## 场景：晨雾森林（默认）
 
@@ -372,14 +370,6 @@ GLB 里没有任何贴图（node 读 JSON 块确认 images 0 / textures 0），�
 - **证据**：`_shots/feel/CMP_feel.png`（1612×1200，2×2：无数字 / 命中弹 `26`、无红晕 / 边缘红晕；机位 `?scene=arena&sun=40&nolock=1&still=1&god=1&feed=0.25&dmgfreeze=1&halt=0.40&foes=1&foe=1.5,1.7&yaw=0.5&pitch=0.26&dist=4.4`）。
 - **两个连锁 bug（都是这轮才暴露的）**：`?feed` 第一次跑出「零命中」，查下来是 `?foe=` 只写进 `SPAWNS[0]`，而刷怪取的是 `SPAWNS[(wave*2 + i) % 6]`——**指定的僵尸根本没上场**；现在 `?foe` 存在时改用 `i % SPAWNS.length` 顺序取。另外把 `tick()` 里的 `dt` 改名 `raw` 时漏改了下面的 `acc += dt`，每帧抛 `ReferenceError`，页面只剩标题、`#probe` 里全是旧值——无头环境看不到 console，最后靠 `document.title = "ERR " + message + "@文件:行:列"` 配合 `--dump-dom` 读 `<title>` 才定位到。
 
-## 角色指标（龙人，实测）
-
-- 身高 2.010 m，脚底 y=0，轴心在双脚踝中点；面向 +Z，Y-up，1 单位 = 1 米
-- 70 根骨，全部 Mixamo 命名（`mixamorig:` 前缀），含 4 指 × 3 节 × 左右 = 24 根指骨、12 根尾骨
-- 成品三角数 5.88 万，四档 LOD 到 1.16 万
-- 动作：Idle 4.000 s / Walk 1.0667 s（33 帧）/ Run 0.600 s
-- 旧资产腿短（腿长仅身高 22%）是它看起来蹲着的原因，新主角换成正常比例人形后已不存在
-
 ## 同步
 
 仓库：https://gitee.com/lilhand/simple-3d-game （仓库名「简单3d游戏」）
@@ -392,7 +382,7 @@ GLB 里没有任何贴图（node 读 JSON 块确认 images 0 / textures 0），�
 - **异形主角**：*Character Alien 3d model* by **Oscar Creativo**（Sketchfab），授权 **CC BY-NC 4.0**
   （署名 + 非商用）。出处：https://sketchfab.com/3d-models/character-alien-3d-model-by-oscar-creativo-d25e65efd50c4ba691e1d5dfa1551ccc
   本项目对该素材做了贴图降采样（4096→2048 WebP）与 GLB 重导出，**未减面**。
-- **龙人（历史资产）**：*Dragon men Character for game* by ohmmi5955，CC-BY 4.0。
+- **龙人（已从仓库移除的历史资产）**：*Dragon men Character for game* by ohmmi5955，CC-BY 4.0。
 - **技能特效**：*ThreeJSVFX-Demo* by **mohamedachrefelouafi**，授权 **MIT**（许可原文见 `web-preview/src/fx/LICENSE`）。`web-preview/src/fx/` 是该项目 `src/` 的部分文件逐字复制，本项目新增的只有接线层 `web-preview/src/skills.js`。
 
 使用本项目时请保留以上两行署名。
