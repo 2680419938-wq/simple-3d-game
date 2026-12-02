@@ -80,10 +80,11 @@ blender -b --python AnimLib/inspect_fbx.py -- "D:\浏览器·\xxx.fbx"
 
 ## 快速上手
 
-**一键启动（推荐）**：双击仓库根目录的 `启动游戏.cmd`，它会做完四件事——缺依赖就 `npm install`、`dist` 比 `src` 旧就重新构建、5199 端口没服务就以隐藏进程拉起 `web-preview/tools/serve.mjs`、最后用默认浏览器打开 http://127.0.0.1:5199/ 。已经有服务在跑时不会重复起（跑完 `Get-CimInstance Win32_Process` 里只有一个 `serve.mjs`）。想换端口：`set PORT=5200` 后再双击。
+**一键启动（推荐）**：双击仓库根目录的 `启动游戏.cmd`。**只需要装 Node.js 18+，不需要 `npm install`**——`dist` 是提交在仓库里的成品，直接起服务开浏览器（5199 端口没服务就以隐藏进程拉起 `web-preview/tools/serve.mjs`，已有服务则复用）。只有改过 `src` / `index.html`（`dist` 过期）时才自动装依赖并重新构建。想换端口：`set PORT=5200` 后再双击。已经有服务在跑时不会重复起（跑完 `Get-CimInstance Win32_Process` 里只有一个 `serve.mjs`）。想换端口：`set PORT=5200` 后再双击。
 
 - 实现：`web-preview/tools/launch.mjs`（Node，纯 `node:` 模块，无新依赖）；`.cmd` 只是 ASCII 包装层（**batch 里的中文会按 ANSI 解码成乱码并破坏 `if (...)` 解析**，所以日志一律由 Node 打印）。
-- 命令行入口：`node web-preview/tools/launch.mjs`。
+- 命令行入口：`node web-preview/tools/launch.mjs`（`--no-open` 或 `PREVIEW_NOOPEN=1` 不弹浏览器）。
+- **交作业打包**：只带能跑的东西——`dist`（含模型/贴图/音频）、`src`、`test`、`tools`、`public`、`index.html`、`package.json`、`dragon-man-final`（两个成品 GLB）、`AnimLib`、`_shots` 与三个 `.cmd`；**排除 `.git`（历史 544 MB）、`node_modules`、`AnimSource`（Mixamo 源 FBX，只有重烘动作才用）**，237 MB 解压即双击可玩。
 
 **看模型**：双击 `启动预览.cmd`，浏览器打开 http://127.0.0.1:5199/
 带参数（`?glb=/Alien_Walk_Jump_2k.glb` 换模型、`?yaw=45&pitch=10&dist=4` 定视角、`?jump=1` 自动起跳）。
